@@ -107,6 +107,40 @@ async def reader_stop(request: Request) -> JSONResponse:
     return JSONResponse({"ok": True})
 
 
+async def _reader_pause_call(request: Request, action: str) -> JSONResponse:
+    """pause / resume / toggle. Answers with the state the reading will be in."""
+    reader, err = _reader_or_error(request)
+    if err:
+        return err
+    before = reader.state()
+    if action == "toggle":
+        after = reader.toggle()
+    elif action == "pause":
+        reader.pause()
+        after = "idle" if before == "idle" else "paused"
+    else:
+        reader.resume()
+        after = "idle" if before == "idle" else "reading"
+    audit.record(f"reader_{action}", by="chrome", before=before, after=after)
+    return JSONResponse({"ok": True, "state": after})
+
+
+@mcp.custom_route("/reader/pause", methods=["POST"], include_in_schema=False)
+async def reader_pause(request: Request) -> JSONResponse:
+    return await _reader_pause_call(request, "pause")
+
+
+@mcp.custom_route("/reader/resume", methods=["POST"], include_in_schema=False)
+async def reader_resume(request: Request) -> JSONResponse:
+    return await _reader_pause_call(request, "resume")
+
+
+@mcp.custom_route("/reader/toggle", methods=["POST"], include_in_schema=False)
+async def reader_toggle(request: Request) -> JSONResponse:
+    """What the extension's "Pause / resume reading" item and Alt+Shift+. call."""
+    return await _reader_pause_call(request, "toggle")
+
+
 @mcp.custom_route("/reader/status", methods=["POST"], include_in_schema=False)
 async def reader_status(request: Request) -> JSONResponse:
     reader, err = _reader_or_error(request)

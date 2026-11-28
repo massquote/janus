@@ -8,7 +8,9 @@ and posts it to Janus's /reader/speak; this module speaks it.
 - The text arrives as paragraphs ("chunks"); each is queued as its own utterance, so headings
   and paragraphs get a natural pause between them.
 - Speed and voice are kept in %LOCALAPPDATA%\\Janus\\reader.json and set from the cube menu.
-- Stop: the Chrome menu, the cube menu, or F10.
+- Pause / resume: SAPI's own SpVoice.Pause()/Resume() on the voice's thread, so it carries on
+  mid-sentence (it stops within a word or so: what the sound card already has still plays).
+- Stop: the Chrome menu, the cube menu, or F10 (also while paused).
 """
 
 from __future__ import annotations
@@ -63,7 +65,8 @@ class Reader:
         self.current_voice = ""  # description of the voice in use
         self.title = ""
         self.total = 0
-        self.speaking = False
+        self.speaking = False    # a reading is under way (reading or paused)
+        self.paused = False
         self.started_at = 0.0
         self._load()
         self._thread = threading.Thread(target=self._run, name="janus-reader", daemon=True)
@@ -80,6 +83,28 @@ class Reader:
     def stop(self) -> None:
         self._q.put(("stop",))
 
+    def pause(self) -> None:
+        self._q.put(("pause",))
+
+    def resume(self) -> None:
+        self._q.put(("resume",))
+
+    def toggle(self) -> str:
+        """Pause if reading, resume if paused. Returns the state it will be in."""
+        st = self.state()
+        if st == "reading":
+            self.pause()
+            return "paused"
+        if st == "paused":
+            self.resume()
+            return "reading"
+        return "idle"
+
+    def state(self) -> str:
+        with self._lock:
+            return "paused" if self.speaking and self.paused else (
+                "reading" if self.speaking else "idle")
+
     def set_rate(self, rate: int) -> None:
         self.rate = max(-10, min(10, int(rate)))
         self._save()
@@ -92,7 +117,10 @@ class Reader:
 
     def status(self) -> dict:
         with self._lock:
-            return {"speaking": self.speaking, "title": self.title, "parts": self.total,
+            state = "paused" if self.speaking and self.paused else (
+                "reading" if self.speaking else "idle")
+            return {"state": state, "speaking": self.speaking, "paused": state == "paused",
+                    "title": self.title, "parts": self.total,
                     "rate": self.rate, "voice": self.current_voice or self.voice_name,
                     "voices": list(self.voices)}
 
@@ -101,6 +129,8 @@ class Reader:
         if not s["speaking"]:
             return "Not reading"
         name = s["title"] or "a page"
+        if s["paused"]:
+            return f'Paused "{name[:60]}" ({s["parts"]} parts)'
         return f'Reading "{name[:60]}" ({s["parts"]} parts)'
 
     # ---------------- settings
@@ -175,7 +205,7 @@ class Reader:
                     self._handle(voice, cmd)
                 if pump:
                     pump()
-                if (self.speaking and self._q.empty() and time.time() - self.started_at > 0.5
+                if (self.speaking and not self.paused and self._q.empty() and time.time() - self.started_at > 0.5
                         and voice.WaitUntilDone(0)):  # True once every queued part is read
                     with self._lock:
                         self.speaking = False
@@ -183,6 +213,13 @@ class Reader:
                     self._changed()
             except Exception:
                 log.exception("reader error")
+
+    def _unpause(self, voice) -> None:
+        """SAPI counts pauses (each Pause needs a Resume); Janus pauses at most once."""
+        if self.paused:
+            voice.Resume()
+            with self._lock:
+                self.paused = False
 
     def _handle(self, voice, cmd) -> None:
         kind = cmd[0]
@@ -192,6 +229,7 @@ class Reader:
             voice.Speak(parts[0], SVSF_ASYNC | SVSF_PURGE | SVSF_IS_NOT_XML)
             for p in parts[1:]:
                 voice.Speak(p, SVSF_ASYNC | SVSF_IS_NOT_XML)
+            self._unpause(voice)  # a paused voice stays silent until resumed, even for new text
             with self._lock:
                 self.title, self.total, self.speaking = title, len(parts), True
                 self.started_at = time.time()
@@ -200,12 +238,25 @@ class Reader:
             self._changed()
         elif kind == "stop":
             voice.Speak("", SVSF_ASYNC | SVSF_PURGE)
+            self._unpause(voice)  # nothing left to play; the next reading starts unpaused
             with self._lock:
                 was = self.speaking
                 self.speaking = False
             if was:
                 log.info("stopped reading %r", self.title)
             self._changed()
+        elif kind == "pause":
+            if self.speaking and not self.paused:
+                voice.Pause()
+                with self._lock:
+                    self.paused = True
+                log.info("paused reading %r", self.title)
+                self._changed()
+        elif kind == "resume":
+            if self.paused:
+                self._unpause(voice)
+                log.info("resumed reading %r", self.title)
+                self._changed()
         elif kind == "rate":
             voice.Rate = cmd[1]
         elif kind == "voice":

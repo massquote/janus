@@ -217,14 +217,19 @@ class CubeWindow(QWidget):
         watched = self._watched_menu(m)
         rd = getattr(self.hub, "reader", None)
         stop_reading = QAction("Stop reading aloud", m)
+        pause_reading = QAction("Pause reading aloud", m)  # becomes "Resume ..." while paused
         if rd is not None:
             stop_reading.triggered.connect(rd.stop)
+            pause_reading.triggered.connect(lambda: rd.toggle())
         shown: list[QAction] = []  # the session lines currently in the menu
 
         def refresh() -> None:
             stop.setEnabled(not self.hub.stopped)
             resume.setEnabled(self.hub.stopped)
-            stop_reading.setVisible(rd is not None and rd.status()["speaking"])
+            rs = rd.status() if rd is not None else {"speaking": False, "paused": False}
+            stop_reading.setVisible(rs["speaking"])
+            pause_reading.setVisible(rs["speaking"])
+            pause_reading.setText("Resume reading aloud" if rs["paused"] else "Pause reading aloud")
             watch.setVisible(wt is not None)
             if wt is not None:
                 watch.setText(wt.menu_label().replace("&", "&&"))
@@ -237,7 +242,7 @@ class CubeWindow(QWidget):
         m.addAction(watch)
         m.addSeparator()
         sessions_end = m.addSeparator()  # the open sessions go just above this line
-        for a in (stop, resume, stop_reading):
+        for a in (stop, resume, pause_reading, stop_reading):
             m.addAction(a)
         m.addSeparator()
         if reader_menu is not None:
@@ -326,7 +331,7 @@ class CubeWindow(QWidget):
 
     def _reader_menu(self, parent) -> QMenu | None:
         """Read aloud submenu (the voice behind the Chrome extension's right-click items):
-        status, stop, speed and voice. Rebuilt each time it opens."""
+        status, pause / resume, stop, speed and voice. Rebuilt each time it opens."""
         rd = getattr(self.hub, "reader", None)
         if rd is None:
             return None
@@ -340,6 +345,10 @@ class CubeWindow(QWidget):
             line = QAction(rd.status_line()[:110], sub)
             line.setEnabled(False)
             sub.addAction(line)
+            pause = QAction("Resume reading" if st["paused"] else "Pause reading", sub)
+            pause.setEnabled(st["speaking"])
+            pause.triggered.connect(lambda: rd.toggle())
+            sub.addAction(pause)
             stop = QAction("Stop reading", sub)
             stop.setEnabled(st["speaking"])
             stop.triggered.connect(rd.stop)

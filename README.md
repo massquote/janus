@@ -89,19 +89,23 @@ Right-click any page in Chrome → **Janus Reader**:
 | Read aloud from here | from the word you right-clicked to the end of the page |
 | Read the whole page aloud | the page's main article when it holds most of the text, otherwise everything |
 | Read the selected text aloud | the selection |
-| Stop reading | stops |
+| Pause / resume reading (Alt+Shift+.) | pauses; again carries on from the same spot (mid-sentence) |
+| Stop reading (Alt+Shift+S) | stops (also while paused) |
 
-- The extension is in `chrome-reader/` (load it once: `chrome://extensions` → Developer mode → Load unpacked → that folder). Its manifest `key` fixes the ID `bofcgmmidbkjdjgmcpnemfhfiimiampl`, and Janus's `/reader/speak`, `/reader/stop` and `/reader/status` answer only that ID (Chrome sets the Origin header, so a web page can't pretend to be it).
+- Keyboard shortcuts (manifest `commands`, work on any page while Chrome is in front): **Alt+Shift+.** (period) pauses / resumes, **Alt+Shift+S** stops. Change them at `chrome://extensions/shortcuts` (if a shortcut shows as "Not set" after updating, set it there; Chrome won't take one another extension already uses). Chromium refuses Alt+Shift+P and Alt+Shift+R for extensions.
+
+- The extension is in `chrome-reader/` (load it once: `chrome://extensions` → Developer mode → Load unpacked → that folder). Its manifest `key` fixes the ID `bofcgmmidbkjdjgmcpnemfhfiimiampl`, and Janus's `/reader/speak`, `/reader/stop`, `/reader/pause`, `/reader/resume`, `/reader/toggle` and `/reader/status` answer only that ID (Chrome sets the Origin header, so a web page can't pretend to be it).
 - How that key and ID were made (to make a new pair, e.g. for another fork): `openssl genrsa -out reader.pem 2048`,
   `openssl rsa -in reader.pem -pubout -outform DER -out reader.der`; the manifest `key` is
   `base64 -w0 reader.der`, and the ID is the first 32 hex digits of `sha256sum reader.der` with 0-9a-f
   mapped to a-p (`tr 0-9a-f a-p`). Put the new ID in `READER_EXTENSION_ID` (`janus/config.py`, or set
   `JANUS_READER_EXTENSION_ID`) and in `tests/chrome_*_e2e.js`. The private key isn't needed to load the
   unpacked extension, so it isn't kept (`*.pem` is in `.gitignore`).
-- Janus reads with the Windows voice (`janus/reader.py`, one thread owns SAPI), paragraph by paragraph, default speed "a bit faster" (SAPI rate +2, about 1.25×). Speed and voice: cube right-click → **Read aloud (Chrome)**; saved in `%LOCALAPPDATA%\Janus\reader.json`. **Stop reading aloud** shows in the cube menu while it reads; F10 also stops it.
-- If Janus isn't running, the extension reads with Chrome's own voice at 1.25×.
+- Janus reads with the Windows voice (`janus/reader.py`, one thread owns SAPI), paragraph by paragraph, default speed "a bit faster" (SAPI rate +2, about 1.25×). Speed and voice: cube right-click → **Read aloud (Chrome)**; saved in `%LOCALAPPDATA%\Janus\reader.json`. **Pause reading aloud** (**Resume reading aloud** while paused) and **Stop reading aloud** show in the cube menu while it reads; the Read aloud (Chrome) submenu has Pause / Resume reading and Stop reading too. F10 also stops it, paused or not. Pause uses SAPI's own `SpVoice.Pause()` / `Resume()` on the voice's thread, so it stops within a word or so (what the sound card already has still plays) and resumes mid-sentence; `/reader/status` reports `state`: `idle`, `reading` or `paused`. Speed and voice can be changed while paused. Every pause / resume / toggle from Chrome is in the audit log (`reader_pause`, `reader_resume`, `reader_toggle`).
+- If Janus isn't running, the extension reads with Chrome's own voice at 1.25×; pause / resume and stop work there too (`chrome.tts.pause` / `resume`).
+- After updating the extension, reload it (`chrome://extensions` → Janus Reader → reload); after updating Janus, restart it.
 - Can't read: Chrome's own pages (`chrome://`, the Web Store), the PDF viewer, Google Docs (drawn on a canvas). Pages open before the extension was added get its script on first use (that once, "from here" reads the whole page).
-- Tests: `tests/reader_test.py` (no sound), `tests/chrome_reader_e2e.js` (hidden Chromium + a stand-in Janus).
+- Tests: `tests/reader_test.py` (14, no sound: a fake voice that counts pauses like SAPI), `tests/chrome_reader_e2e.js` (17 checks: hidden Chromium + a stand-in Janus, including pause/resume, the shortcuts and the Chrome-voice fallback; run with `PLAYWRIGHT=<path to a playwright package> node tests/chrome_reader_e2e.js`).
 
 ## Meet notes
 

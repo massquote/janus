@@ -40,13 +40,22 @@ class FakeVoice:
         self.Voice = Token(VOICES[0])
         self.calls = []
         self.done = True
+        self.pauses = 0   # SAPI counts them: each Pause needs a Resume
+
+    def Pause(self):
+        self.pauses += 1
+        self.calls.append(("<pause>", 0))
+
+    def Resume(self):
+        self.pauses -= 1
+        self.calls.append(("<resume>", 0))
 
     def Speak(self, text, flags):
         self.calls.append((text, flags))
         self.done = text == ""
 
     def WaitUntilDone(self, ms):
-        return self.done
+        return self.done and self.pauses == 0
 
     def GetVoices(self):
         return Tokens()
@@ -102,6 +111,55 @@ def test_stop(rd):
     rd.stop()
     assert wait_for(lambda: not rd.status()["speaking"])
     assert rd.fake.calls[-1] == ("", SVSF_ASYNC | SVSF_PURGE)
+
+
+def test_pause_and_resume(rd):
+    rd.speak(["Long text", "More"], "Page")
+    assert wait_for(lambda: rd.status()["state"] == "reading")
+    assert rd.toggle() == "paused"
+    assert wait_for(lambda: rd.status()["state"] == "paused")
+    st = rd.status()
+    assert st["paused"] and st["speaking"] and rd.fake.pauses == 1
+    assert rd.status_line().startswith('Paused "Page"')
+    rd.pause()  # pausing twice doesn't stack pauses
+    rd.fake.done = True  # even if the voice says it's done, a paused reading is not finished
+    time.sleep(0.7)
+    assert rd.fake.pauses == 1 and rd.status()["state"] == "paused"
+    rd.set_rate(4)  # speed changes still work while paused
+    assert wait_for(lambda: rd.fake.Rate == 4)
+    assert rd.toggle() == "reading"
+    assert wait_for(lambda: rd.fake.pauses == 0)
+    assert rd.fake.calls.count(("<pause>", 0)) == 1 and rd.fake.calls[-1] == ("<resume>", 0)
+    assert wait_for(lambda: rd.status()["state"] == "idle")  # done=True: it finishes now
+
+
+def test_stop_while_paused(rd):
+    rd.speak(["Long text"], "Page")
+    assert wait_for(lambda: rd.status()["speaking"])
+    rd.pause()
+    assert wait_for(lambda: rd.status()["paused"])
+    rd.stop()
+    assert wait_for(lambda: rd.status()["state"] == "idle")
+    assert rd.fake.pauses == 0 and not rd.status()["paused"]
+    assert rd.fake.calls[-2:] == [("", SVSF_ASYNC | SVSF_PURGE), ("<resume>", 0)]
+
+
+def test_new_reading_while_paused_is_heard(rd):
+    rd.speak(["Old"], "Old page")
+    assert wait_for(lambda: rd.status()["speaking"])
+    rd.pause()
+    assert wait_for(lambda: rd.status()["paused"])
+    rd.speak(["New"], "New page")
+    assert wait_for(lambda: rd.status()["title"] == "New page")
+    assert rd.status()["state"] == "reading" and rd.fake.pauses == 0
+
+
+def test_pause_when_idle_does_nothing(rd):
+    assert rd.toggle() == "idle"
+    rd.pause()
+    rd.resume()
+    time.sleep(0.4)
+    assert rd.fake.pauses == 0 and rd.fake.calls == [] and rd.status()["state"] == "idle"
 
 
 def test_nothing_to_read_queues_nothing(rd):
@@ -167,6 +225,36 @@ def test_speak_stop_status_from_the_extension(rd, monkeypatch):
     code, body = call(server.reader_stop, request("/reader/stop", {}, EXT))
     assert code == 200 and body["ok"]
     assert wait_for(lambda: not rd.status()["speaking"])
+
+
+def test_pause_resume_toggle_from_the_extension(rd, monkeypatch):
+    monkeypatch.setattr(server, "hub", FakeHub(rd))
+    events = []
+    monkeypatch.setattr(server.audit, "record", lambda ev, **kw: events.append((ev, kw)))
+    for handler, path in ((server.reader_pause, "/reader/pause"),
+                          (server.reader_resume, "/reader/resume"),
+                          (server.reader_toggle, "/reader/toggle")):
+        code, body = call(handler, request(path, {}, "https://evil.example"))
+        assert code == 403 and not body["ok"]
+    assert events == []
+    call(server.reader_speak, request("/reader/speak", {"chunks": ["Hello."], "title": "P"}, EXT))
+    assert wait_for(lambda: rd.status()["state"] == "reading")
+    code, body = call(server.reader_pause, request("/reader/pause", {}, EXT))
+    assert code == 200 and body == {"ok": True, "state": "paused"}
+    assert wait_for(lambda: rd.status()["state"] == "paused")
+    code, body = call(server.reader_status, request("/reader/status", {}, EXT))
+    assert body["state"] == "paused" and body["paused"]
+    code, body = call(server.reader_toggle, request("/reader/toggle", {}, EXT))
+    assert body["state"] == "reading"
+    assert wait_for(lambda: rd.status()["state"] == "reading")
+    call(server.reader_toggle, request("/reader/toggle", {}, EXT))
+    assert wait_for(lambda: rd.status()["state"] == "paused")
+    code, body = call(server.reader_resume, request("/reader/resume", {}, EXT))
+    assert body["state"] == "reading"
+    assert wait_for(lambda: rd.status()["state"] == "reading")
+    assert [e for e, _ in events if e != "reader_speak"] == [
+        "reader_pause", "reader_toggle", "reader_toggle", "reader_resume"]
+    assert events[1][1] == {"by": "chrome", "before": "reading", "after": "paused"}
 
 
 def test_bad_requests(rd, monkeypatch):

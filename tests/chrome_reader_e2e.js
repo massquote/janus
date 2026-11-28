@@ -121,14 +121,45 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   r = got.pop();
   check("stop reaches Janus", r && r.path === "/reader/stop" && r.origin === `chrome-extension://${ID}`, r);
 
+  // 4b. pause / resume: the menu item and the shortcuts
+  await run("pause");
+  await wait(300);
+  r = got.pop();
+  check("pause/resume reaches Janus", r && r.path === "/reader/toggle" && r.origin === `chrome-extension://${ID}`, r);
+  const cmds = await sw.evaluate(() => chrome.commands.getAll());
+  const keyOf = (n) => (cmds.find((c) => c.name === n) || {}).shortcut;
+  check("shortcuts: Alt+Shift+. pauses/resumes, Alt+Shift+S stops",
+    /Alt\+Shift\+(\.|Period)/.test(keyOf("pause-resume") || "") && keyOf("stop-reading") === "Alt+Shift+S", cmds);
+  await sw.evaluate(() => togglePause());
+  await wait(200);
+  r = got.pop();
+  check("the pause/resume command's handler calls /reader/toggle", r && r.path === "/reader/toggle", r);
+  await sw.evaluate(() => stopAll());
+  await wait(200);
+  r = got.pop();
+  check("the stop command's handler calls /reader/stop", r && r.path === "/reader/stop", r);
+
   // 5. Janus not running -> Chrome's own voice, a bit faster
   janusUp = false;
-  await sw.evaluate(() => { self.__tts = []; chrome.tts.speak = (t, o) => self.__tts.push([t, o]); chrome.tts.stop = () => {}; });
+  await sw.evaluate(() => {
+    self.__tts = []; self.__ttsCtl = [];
+    chrome.tts.speak = (t, o) => self.__tts.push([t, o]);
+    chrome.tts.stop = () => self.__ttsCtl.push("stop");
+    chrome.tts.pause = () => self.__ttsCtl.push("pause");
+    chrome.tts.resume = () => self.__ttsCtl.push("resume");
+  });
   await run("page");
   await wait(500);
   const tts = await sw.evaluate(() => self.__tts);
   check("falls back to Chrome's voice when Janus is off", tts.length === 4 && tts[0][0] === "Big heading", tts);
   check("fallback speed 1.25 and queued in order", tts.every(([, o], i) => o.rate === 1.25 && o.enqueue === (i > 0)), tts);
+  await sw.evaluate(() => { self.__ttsCtl = []; });
+  await run("pause");
+  await run("pause");
+  await sw.evaluate(() => stopAll());
+  await wait(300);
+  const ctl = await sw.evaluate(() => self.__ttsCtl);
+  check("fallback: pause, resume, stop with Chrome's voice", JSON.stringify(ctl) === JSON.stringify(["pause", "resume", "stop"]), ctl);
 
   await ctx.close();
   fake.close(); site.close();

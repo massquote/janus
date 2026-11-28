@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Janus Reader",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Right-click to read a page aloud (from where you clicked, the whole page, or the selected text), spoken by Janus on this PC. In Google Meet, right-click → Take meeting notes saves the captions to Janus so Claude can write the notes. On YouTube, Janus's Watch with me (cube menu) saves the captions of the video you watch.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvTDJyTwAZES6GMAmOTlDA73pm3JX/eFcgsvuLVLhK0C8QM1SmZXMiLIjiMtDtCcuUlAQqPrnHxmMhf870wRgzVINer6FQ/alxpsm7PC6RtHcSLNXAa3NitTyvD8xwwRpOrZSBSgBGtq8LTySun90uJkrSFdarxX2UgT9Tznt18eqwbd9NPxmh6KYIcRrAxm0qcDLEh4IavWKa9uYkMNRCFn6Ta2YSqrdccngMl3gpo26Okgs4RNUgewziGWWTuyFugxofhovJzAhqcNFyEibubHl+xSMfQiCGhzJpZP0EeWhGxIsUIv0krUsLiFOy5VSPR7rqdtDBaqZgT9EW7U5gQIDAQAB",
   "permissions": [
@@ -49,6 +49,20 @@
       "run_at": "document_idle"
     }
   ],
+  "commands": {
+    "pause-resume": {
+      "suggested_key": {
+        "default": "Alt+Shift+Period"
+      },
+      "description": "Pause or resume reading aloud"
+    },
+    "stop-reading": {
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      },
+      "description": "Stop reading aloud"
+    }
+  },
   "icons": {
     "16": "icon16.png",
     "48": "icon48.png",
