@@ -19,7 +19,15 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
-from ..agents import focus_session, list_sessions, open_agent, warm_up
+from ..agents import (
+    focus_session,
+    launchable,
+    list_sessions,
+    open_agent,
+    open_project,
+    projects,
+    warm_up,
+)
 from ..config import LOG_DIR
 from .renderer import CubeRenderer
 from .tumble import Tumble
@@ -187,8 +195,9 @@ class CubeWindow(QWidget):
     def build_menu(self, parent=None) -> QMenu:
         m = QMenu(parent)
         warm_up()  # once per run: loads UI Automation for the session list in the background
-        agent = QAction("Open new Claude agent", m)
+        agent = QAction("Open Claude coordinator (projects)", m)
         agent.triggered.connect(lambda: open_agent(self.hub))
+        project_menu = self._projects_menu(m)
         stop = QAction("Stop Claude now (F10)", m)
         stop.triggered.connect(lambda: self.hub.kill("menu"))
         resume = QAction("Resume", m)
@@ -220,9 +229,11 @@ class CubeWindow(QWidget):
             if wt is not None:
                 watch.setText(wt.menu_label().replace("&", "&&"))
             self._fill_sessions(m, shown, sessions_end)
+            projects.refresh()  # in the background; ready by the time the submenu is opened
 
         m.aboutToShow.connect(refresh)
         m.addAction(agent)
+        m.addMenu(project_menu)
         m.addAction(watch)
         m.addSeparator()
         sessions_end = m.addSeparator()  # the open sessions go just above this line
@@ -267,6 +278,51 @@ class CubeWindow(QWidget):
         for a in items:
             menu.insertAction(before, a)
         shown.extend(items)
+
+    def _projects_menu(self, parent) -> QMenu:
+        """Open Claude in project: one entry per folder in PROJECTS_DIR (the root itself is the
+        coordinator entry above it).
+        Shows the last known list at once; a fresh read runs in the background each time the menu
+        opens, and the open submenu updates itself when it comes in."""
+        sub = QMenu("Open Claude in project", parent)
+        seen = {"version": -1}
+        poll = QTimer(sub)
+        poll.setInterval(250)
+
+        def fill() -> None:
+            seen["version"] = projects.version
+            self._fill_projects(sub)
+
+        def check() -> None:
+            if projects.version != seen["version"]:
+                fill()
+
+        def show() -> None:
+            projects.refresh()
+            fill()
+            poll.start()
+
+        poll.timeout.connect(check)
+        sub.aboutToShow.connect(show)
+        sub.aboutToHide.connect(poll.stop)
+        return sub
+
+    def _fill_projects(self, sub: QMenu) -> None:
+        sub.clear()
+        state, names = projects.snapshot()
+        if state != "ok" or not names:
+            line = QAction({"unknown": "Looking for projects…", "missing": "Projects folder not found"}
+                           .get(state, "No project folders yet"), sub)
+            line.setEnabled(False)
+            sub.addAction(line)
+        for n in names:
+            a = QAction(n[:80].replace("&", "&&"), sub)  # & would be a shortcut key
+            if launchable(n):
+                a.triggered.connect(lambda _=False, n=n: open_project(n, self.hub))
+            else:
+                a.setEnabled(False)
+                a.setText(a.text() + "  (name has ; \" or \\, can't be opened)")
+            sub.addAction(a)
 
     def _reader_menu(self, parent) -> QMenu | None:
         """Read aloud submenu (the voice behind the Chrome extension's right-click items):

@@ -68,7 +68,7 @@ def test_menu_lines(monkeypatch):
     monkeypatch.setattr(window, "focus_session", clicked.append)
 
     m = QMenu()
-    m.addAction("Open new Claude agent")
+    m.addAction("Open Claude coordinator (projects)")
     m.addSeparator()
     end = m.addSeparator()
     m.addAction("Stop Claude now (F10)")
@@ -76,7 +76,7 @@ def test_menu_lines(monkeypatch):
     window.CubeWindow._fill_sessions(None, m, shown, end)
     window.CubeWindow._fill_sessions(None, m, shown, end)  # a second open replaces, never doubles
     texts = [a.text() for a in m.actions() if not a.isSeparator()]
-    assert texts == ["Open new Claude agent",
+    assert texts == ["Open Claude coordinator (projects)",
                      "Claude sessions: 2 open, 1 waiting for you",
                      "Fix the login bug  —  waiting for you",
                      "Fix A && B  —  working",
@@ -87,4 +87,4 @@ def test_menu_lines(monkeypatch):
     monkeypatch.setattr(window, "list_sessions", list)
     window.CubeWindow._fill_sessions(None, m, shown, end)
     texts = [a.text() for a in m.actions() if not a.isSeparator()]
-    assert texts == ["Open new Claude agent", "No Claude sessions open", "Stop Claude now (F10)"]
+    assert texts == ["Open Claude coordinator (projects)", "No Claude sessions open", "Stop Claude now (F10)"]
