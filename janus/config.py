@@ -57,7 +57,25 @@ DEFAULTS = {
     # The one Chrome profile (its display name, or its folder such as "Profile 3") that every web
     # page Janus opens goes to. Other profiles are refused; if this one is missing, nothing opens.
     "chrome_profile": "junnotarte",
+    # Ask the user (a card on top of everything) before a Claude session first sends keyboard or
+    # mouse input or changes the window in front. Read once when Janus starts, so turning it off
+    # takes a Janus restart (a session can't switch it off for itself mid-task).
+    "ask_before_takeover": True,
+    # A "Continue" lease ends after this many seconds with no input from that session.
+    "takeover_idle_seconds": 120,
+    # After "Not now" (or no answer, or Take back control) that session's input is refused for
+    # this long without another card.
+    "takeover_decline_cooldown_seconds": 60,
 }
+
+
+def _fits(value, default) -> bool:
+    """Same kind of value as the default (numbers may be whole or not; true/false aren't numbers)."""
+    if isinstance(default, bool) or isinstance(value, bool):
+        return isinstance(default, bool) and isinstance(value, bool)
+    if isinstance(default, (int, float)):
+        return isinstance(value, (int, float))
+    return isinstance(value, type(default))
 
 
 def settings() -> dict:
@@ -70,8 +88,31 @@ def settings() -> dict:
     except (OSError, ValueError):
         return out
     if isinstance(data, dict):
-        out.update({k: v for k, v in data.items() if k in DEFAULTS and isinstance(v, type(DEFAULTS[k]))})
+        out.update({k: v for k, v in data.items() if k in DEFAULTS and _fits(v, DEFAULTS[k])})
     return out
+
+
+def _seconds(key: str, low: float, high: float) -> float:
+    try:
+        v = float(settings()[key])
+    except (TypeError, ValueError):
+        v = float(DEFAULTS[key])
+    return max(low, min(v, high))
+
+
+def ask_before_takeover() -> bool:
+    """The "ask_before_takeover" setting (Janus reads it once, at start-up)."""
+    return bool(settings()["ask_before_takeover"])
+
+
+def takeover_idle_seconds() -> float:
+    """The "takeover_idle_seconds" setting, kept between 10 s and 1 hour."""
+    return _seconds("takeover_idle_seconds", 10, 3600)
+
+
+def takeover_decline_cooldown() -> float:
+    """The "takeover_decline_cooldown_seconds" setting, kept between 5 s and 1 hour."""
+    return _seconds("takeover_decline_cooldown_seconds", 5, 3600)
 
 
 def chrome_profile() -> str:

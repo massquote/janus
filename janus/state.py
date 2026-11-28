@@ -10,10 +10,23 @@ Permission flow (phase 3):
      shows the permission card and waits for your click.
   3. An allowed call leaves a short-lived "ticket". The tool itself only runs if it
      finds a matching ticket, so nothing can skip the gate by calling the server directly.
+
+Takeover (asking before Claude uses your keyboard and mouse):
+  4. Before the gate hands out a ticket for an INPUT tool (one that types, clicks, scrolls or
+     changes the window in front), the session needs a takeover lease. Without one Janus shows
+     the "Claude wants to use your keyboard and mouse" card (Continue / Not now) and waits.
+  5. Continue = a lease for that one session. Its input calls then go through without a card
+     until it has sent no input for takeover_idle_seconds, you press F10, or you choose
+     "Take back control" on the cube. Other sessions get BUSY meanwhile.
+  6. Not now / no answer = TAKEOVER_DECLINED, and that session's input is refused for
+     takeover_decline_cooldown_seconds without another card (no card loops).
+  This is all decided here, in Janus; no tool parameter or hook output can skip it.
 """
 
 import itertools
+import json
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -21,7 +34,7 @@ from dataclasses import dataclass, field
 from mcp.server.mcpserver.exceptions import ToolError
 from PySide6.QtCore import QObject, Signal
 
-from . import audit, inputs
+from . import audit, config, inputs
 
 ACTIVE_LINGER = 1.5   # seconds the cube stays "active" after a call finishes
 TICKET_TTL = 60.0     # an approval must be used within this many seconds
@@ -31,6 +44,23 @@ HELP_WAIT_DEFAULT = 300.0  # need_user: how long Claude waits for you by default
 HELP_WAIT_MAX = 1800.0     # need_user: longest allowed wait
 NO_ASK_MODES = {"auto", "bypassPermissions"}  # Claude Code modes that don't need the card
 EXEMPT_TOOLS = {"janus_status"}             # always allowed, so Claude can check Janus
+
+# Tools that send keyboard or mouse input, or change / steal the window in front. They need a
+# takeover lease (the Continue card). Everything else only looks (screenshot, find_elements,
+# get_ui_tree, read_text, list_windows, wizard_view, screen_info, janus_status, clipboard_get,
+# winget_search / winget_list, installed_apps, wait_for_*), works without the desktop
+# (clipboard_set, winget_install / upgrade / uninstall: silent installs, trade_*), or is the
+# halt card itself (need_user), and never asks for a takeover.
+INPUT_TOOLS = frozenset({
+    "type_text", "press_keys", "mouse_click", "mouse_drag", "scroll",
+    "click_element", "set_text", "element_action",
+    "focus_window", "window_action",
+    "launch_app", "open_path", "run_installer",
+    "run_powershell",  # runs on the desktop: can open windows and send keys (SendKeys)
+    "mt4_setup",       # drags and clicks inside MetaTrader
+})
+TAKEOVER_ASK_TIMEOUT = 110.0  # unanswered takeover cards count as "Not now" after this long
+GATE_BUDGET = 118.0           # the hook gives up after 125 s; both cards must fit inside this
 
 STOPPED_MSG = (
     "STOPPED_BY_USER: the user pressed F10 and cut Claude off. Stop and ask the user "
@@ -66,6 +96,52 @@ class AskRequest:
     kind: str = "gate"  # "gate" = permission to use Janus; "guard" = override a protected-app block; "trade"; "help" = Claude needs you
     labels: tuple = ()  # trade cards: (yes button, no button)
     timeout: float = ASK_TIMEOUT  # seconds before the card gives up (shown as a countdown)
+    where: str = ""   # takeover: title of the window in front when it asked
+    result: str = ""  # takeover: "granted" | "declined" | "stopped", set once by whoever finishes it
+
+
+def _foreground_title() -> str:
+    """Title of the window in front now (shown on the takeover card)."""
+    try:
+        import win32gui
+
+        return win32gui.GetWindowText(win32gui.GetForegroundWindow()) or ""
+    except Exception:
+        return ""
+
+
+def target_text(tool: str, detail: str) -> str:
+    """Plain words for what an input call is aimed at, from the hook's (maybe cut-off) JSON."""
+    try:
+        args = json.loads(detail) if detail else {}
+    except ValueError:  # the hook cuts long arguments at 400 characters
+        args = {k: v for k, v in re.findall(r'"(\w+)":\s*"([^"]*)', detail or "")}
+    if not isinstance(args, dict):
+        args = {}
+
+    def arg(*names):
+        for n in names:
+            v = args.get(n)
+            if v not in (None, ""):
+                return str(v)
+        return ""
+
+    parts = []
+    if arg("window"):
+        parts.append(f'window "{arg("window")[:80]}"')
+    if arg("element"):
+        parts.append(f"element {arg('element')[:20]}")
+    if arg("target", "path"):
+        parts.append(f'open "{arg("target", "path")[:120]}"')
+    if tool in ("mouse_click", "scroll") and arg("x") and arg("y"):
+        parts.append(f"at screen point ({arg('x')}, {arg('y')})")
+    if tool == "mouse_drag" and arg("x1"):
+        parts.append(f"drag ({arg('x1')}, {arg('y1')}) to ({arg('x2')}, {arg('y2')})")
+    if tool == "press_keys" and arg("keys"):
+        parts.append(f"keys {arg('keys')[:60]}")
+    if tool == "run_powershell" and arg("command"):
+        parts.append(f"command {arg('command')[:120]}")
+    return "; ".join(parts)
 
 
 class Hub(QObject):
@@ -91,14 +167,27 @@ class Hub(QObject):
         self.reader = None      # read-aloud for the Chrome extension (reader.Reader), set by __main__
         self.meetings = None    # Meet captions -> transcripts (meetings.Meetings), set by __main__
         self.watch = None       # cube → Watch with me (watch.WatchWithMe), set by __main__
+        # Takeover lease: the one session allowed to use the keyboard and mouse right now.
+        self.ask_before_takeover = config.ask_before_takeover()  # read once, at start-up
+        self.lease_session: str | None = None
+        self.lease_project = ""
+        self.lease_since = 0.0
+        self.lease_last = 0.0        # last input from the lease holder (idle timer)
+        self.declined: dict[str, tuple[float, str]] = {}  # session -> (refused until, why)
+        self.input_cancel = threading.Event()  # set when a lease ends: running input stops
+        self.foreground_title = _foreground_title  # replaceable in tests
+        self.attention = _attention_sound          # replaceable in tests
+        if not self.ask_before_takeover:
+            audit.record("takeover_setting", ask_before_takeover=False)
 
     # ---------------- permission gate (server thread, blocking) ----------------
     def gate(self, session: str, mode: str, tool: str, cwd: str, detail: str) -> tuple[str, str]:
         """Decide one tool call. Returns (decision, reason); decision is
         "allow" (you clicked allow), "defer" (auto mode: let Claude Code's own
         checks decide) or "deny"."""
-        now = time.time()
+        now = started = time.time()
         project = os.path.basename(cwd.rstrip("\\/")) or cwd
+        self.check_lease()
         with self._lock:
             if self.stopped:
                 return "deny", STOPPED_MSG
@@ -109,13 +198,31 @@ class Hub(QObject):
                     "BUSY: another Claude session is using Janus right now. "
                     f"Try again in about {int(HOLD_SECONDS - (now - self.holder_last)) + 1} seconds."
                 )
+            if tool in INPUT_TOOLS and self.lease_session not in (None, session):
+                return "deny", (
+                    "BUSY: another Claude session has the user's keyboard and mouse right now. "
+                    "Wait and try again later, or tell the user."
+                )
             if mode in NO_ASK_MODES or session in self.allowed_sessions:
-                self._grant(session, tool, now)
                 why = f"session in {mode} mode" if mode in NO_ASK_MODES else "allowed for this session"
-                audit.record("gate", session=session, mode=mode, tool=tool, decision="auto", why=why)
-                return "defer", why
-            req = AskRequest(next(self._ids), session, mode, tool, project, detail)
-            self.pending.append(req)
+                if tool not in INPUT_TOOLS:
+                    self._grant(session, tool, now)
+                    audit.record("gate", session=session, mode=mode, tool=tool, decision="auto", why=why)
+                    return "defer", why
+                req = None
+            else:
+                req = AskRequest(next(self._ids), session, mode, tool, project, detail)
+                self.pending.append(req)
+        if req is None:  # no permission card needed, but this one uses the keyboard / mouse
+            ok, reason = self.takeover(session, project, tool, detail, TAKEOVER_ASK_TIMEOUT)
+            if not ok:
+                return "deny", reason
+            with self._lock:
+                if self.stopped:
+                    return "deny", STOPPED_MSG
+                self._grant(session, tool, time.time())
+            audit.record("gate", session=session, mode=mode, tool=tool, decision="auto", why=why)
+            return "defer", why
         audit.record("gate_ask", session=session, mode=mode, tool=tool, project=project)
         self.asks_changed.emit()
         self.changed.emit()
@@ -128,18 +235,186 @@ class Hub(QObject):
             if decision in ("once", "session") and not self.stopped:
                 if decision == "session":
                     self.allowed_sessions.add(session)
-                self._grant(session, tool, time.time())
+                if tool not in INPUT_TOOLS:
+                    self._grant(session, tool, time.time())
         self.asks_changed.emit()
         self.changed.emit()
         audit.record("gate_answer", session=session, tool=tool,
                      decision=decision or "deny", timed_out=not answered)
         if self.stopped:
             return "deny", STOPPED_MSG
+        if decision in ("once", "session") and tool in INPUT_TOOLS:
+            # Permission given; now the keyboard / mouse question, within what the hook waits.
+            left = GATE_BUDGET - (time.time() - started)
+            if left < 15:
+                return "deny", ("The permission card took too long for the keyboard-and-mouse "
+                                "question to fit as well. Call the tool again.")
+            ok, reason = self.takeover(session, project, tool, detail,
+                                       min(TAKEOVER_ASK_TIMEOUT, left))
+            if not ok:
+                return "deny", reason
+            with self._lock:
+                if self.stopped:
+                    return "deny", STOPPED_MSG
+                self._grant(session, tool, time.time())
         if decision in ("once", "session"):
             return "allow", "The user allowed this in Janus."
         if not answered:
             return "deny", "The user did not answer Janus's permission card in time."
         return "deny", "The user denied this Janus action. Ask them before trying again."
+
+    # ---------------- takeover: may Claude use the keyboard and mouse? (blocking) ----------------
+    def takeover(self, session: str, project: str, tool: str, detail: str,
+                 wait: float = TAKEOVER_ASK_TIMEOUT) -> tuple[bool, str]:
+        """Make sure `session` holds the takeover lease before an input tool runs, asking the user
+        on the card if it doesn't. Returns (ok, refusal text)."""
+        if not self.ask_before_takeover or tool not in INPUT_TOOLS:
+            return True, ""
+        self.check_lease()
+        now = time.time()
+        with self._lock:
+            if self.stopped:
+                return False, STOPPED_MSG
+            if self.lease_session == session:
+                self.lease_last = now
+                return True, ""
+            if self.lease_session is not None:
+                return False, ("BUSY: another Claude session has the user's keyboard and mouse "
+                               "right now. Wait and try again later, or tell the user.")
+            until, why = self.declined.get(session, (0.0, ""))
+            if now < until:
+                return False, self._declined_msg(why, until - now)
+            req = next((r for r in self.pending if r.kind == "takeover"), None)
+            if req is not None and req.session != session:
+                return False, ("BUSY: Janus is asking the user about another Claude session "
+                               "taking the keyboard and mouse. Try again later.")
+            first = req is None
+            if first:  # parallel calls from one session share one card
+                req = AskRequest(next(self._ids), session, "takeover", tool, project,
+                                 target_text(tool, detail), kind="takeover",
+                                 labels=("Continue", "Not now"), timeout=wait)
+                self.pending.append(req)
+                self.holder, self.holder_last = session, now  # others get BUSY while it asks
+        if first:
+            req.where = self.foreground_title()
+            audit.record("takeover_requested", session=session, project=project, tool=tool,
+                         target=req.detail, window_in_front=req.where)
+            self.notify.emit("Claude wants your keyboard and mouse",
+                             f"{project or 'A Claude session'} wants to run {tool}. "
+                             "Continue or Not now on the card.")
+            self.attention()
+            self.asks_changed.emit()
+            self.changed.emit()
+        end = req.created + req.timeout
+        answered = req.event.is_set()
+        while not answered and time.time() < end:
+            answered = req.event.wait(min(5.0, max(0.0, end - time.time())))
+            with self._lock:  # still this session's turn while the user decides
+                self.holder_last = time.time()
+        emit = False
+        with self._lock:
+            if not req.result:
+                emit = True
+                if req in self.pending:
+                    self.pending.remove(req)
+                if self.stopped:
+                    req.result = "stopped"
+                elif answered and req.decision == "once" and self.lease_session is None:
+                    req.result = "granted"
+                    t = time.time()
+                    self.lease_session, self.lease_project = session, project
+                    self.lease_since = self.lease_last = t
+                    self.declined.pop(session, None)
+                    self.input_cancel.clear()
+                    self.holder, self.holder_last = session, t
+                else:
+                    req.result = "declined"
+                    why = "not now" if answered else "timeout"
+                    self.declined[session] = (time.time() + config.takeover_decline_cooldown(), why)
+            result = req.result
+        if emit:
+            if result == "granted":
+                audit.record("takeover_granted", session=session, project=project, tool=tool,
+                             idle_seconds=config.takeover_idle_seconds())
+            elif result == "declined":
+                audit.record("takeover_declined", session=session, project=project, tool=tool,
+                             reason="not now" if answered else "timeout")
+            self.asks_changed.emit()
+            self.changed.emit()
+        if result == "granted":
+            return True, ""
+        if result == "stopped":
+            return False, STOPPED_MSG
+        with self._lock:
+            until, why = self.declined.get(session, (time.time(), "not now"))
+        return False, self._declined_msg(why, until - time.time())
+
+    @staticmethod
+    def _declined_msg(why: str, left: float) -> str:
+        what = {
+            "timeout": "did not answer Janus's \"Claude wants to use your keyboard and mouse\" card",
+            "take_back": "took back control of their keyboard and mouse",
+        }.get(why, "said \"Not now\" to Claude using their keyboard and mouse")
+        return (
+            f"TAKEOVER_DECLINED: the user {what}. No input was sent. Stop and ask the user in chat "
+            "whether and when you may use their keyboard and mouse; don't retry on your own "
+            f"(Janus refuses input from this session for about {max(1, int(left) + 1)} more "
+            "seconds, and after that every attempt shows them the card again)."
+        )
+
+    def check_lease(self) -> None:
+        """End the lease once its holder has sent no input for takeover_idle_seconds. Called by the
+        gate and by the cube's timer."""
+        if self.lease_session is None:
+            return
+        with self._lock:
+            if self.lease_session is None or self.current in INPUT_TOOLS:
+                return  # a long input call (typing, an installer) is still running
+            if time.time() - self.lease_last < config.takeover_idle_seconds():
+                return
+            ended = self._end_lease_locked()
+        self._lease_ended(ended, "idle")
+
+    def take_back(self) -> None:
+        """The cube's "Take back control": end the lease now. That session's input is refused for
+        the cooldown, so no card pops up straight away."""
+        with self._lock:
+            ended = self._end_lease_locked()
+            if ended:
+                self.declined[ended[0]] = (time.time() + config.takeover_decline_cooldown(),
+                                           "take_back")
+        self._lease_ended(ended, "take_back")
+
+    def _end_lease_locked(self):
+        """Clear the lease (caller holds the lock). Returns (session, project, held seconds) or None."""
+        if self.lease_session is None:
+            return None
+        ended = (self.lease_session, self.lease_project, round(time.time() - self.lease_since))
+        self.lease_session, self.lease_project = None, ""
+        self.input_cancel.set()  # input still running (typing, a drag) stops
+        return ended
+
+    def _lease_ended(self, ended, reason: str) -> None:
+        if not ended:
+            return
+        session, project, held = ended
+        audit.record("takeover_ended", session=session, project=project, reason=reason,
+                     held_seconds=held)
+        if reason in ("idle", "take_back"):
+            self.notify.emit("You have the keyboard and mouse back",
+                             f"{project or 'Claude'} no longer controls them"
+                             + (" (no input for a while)." if reason == "idle" else "."))
+        self.changed.emit()
+
+    def lease_info(self) -> dict | None:
+        """The current lease for menus and janus_status, or None."""
+        with self._lock:
+            if self.lease_session is None:
+                return None
+            now = time.time()
+            return {"project": self.lease_project, "session": self.lease_session,
+                    "seconds": round(now - self.lease_since),
+                    "idle_seconds": round(now - self.lease_last)}
 
     # ---------------- guard overrides (tool thread, blocking) ----------------
     GUARD_WINDOW = 120.0  # "Allow 2 minutes"
@@ -260,6 +535,14 @@ class Hub(QObject):
                         "NOT_APPROVED: Janus tools must be called from Claude Code with the "
                         "Janus permission hook installed (run install_claude.py in the Janus folder)."
                     )
+                if tool in INPUT_TOOLS and self.ask_before_takeover:
+                    if self.lease_session is None:  # ended between the gate and now
+                        raise GateError(
+                            "TAKEOVER_DECLINED: the user's keyboard-and-mouse lease ended before "
+                            "this call ran (F10, Take back control, or idle). No input was sent. "
+                            "Stop and ask the user in chat before using their keyboard and mouse."
+                        )
+                    self.lease_last = now
                 self.holder_last = now
             self.current = tool
             self.calls += 1
@@ -270,6 +553,8 @@ class Hub(QObject):
         with self._lock:
             tool, self.current = self.current, None
             self.last_activity = time.time()
+            if tool in INPUT_TOOLS and self.lease_session is not None:
+                self.lease_last = self.last_activity  # idle counts from the end of the last input
             # Status checks must not renew the one-driver lock: a stale holder would block
             # every other session for as long as anyone keeps asking for the status.
             if self.holder and tool not in EXEMPT_TOOLS:
@@ -286,10 +571,12 @@ class Hub(QObject):
             self.tickets.clear()
             self.holder = None
             self.guard_until = 0.0  # F10 puts the guard straight back on
+            ended = self._end_lease_locked()
             for req in self.pending:
                 req.decision = "deny"
                 req.event.set()
         inputs.release_all()
+        self._lease_ended(ended, reason)
         if self.reader is not None:
             self.reader.stop()  # F10 also silences reading aloud
         if not already:
@@ -313,7 +600,7 @@ class Hub(QObject):
     def working(self) -> bool:
         """True while a session is in the middle of a task: a call is running, or one
         finished within HOLD_SECONDS (Claude is thinking about the next step)."""
-        return bool(self.current) or (
+        return bool(self.current) or self.lease_session is not None or (
             self.holder is not None and time.time() - self.holder_last < HOLD_SECONDS
         )
 
@@ -331,11 +618,18 @@ class Hub(QObject):
         if s == "stop":
             return "Janus: stopped (F10). Right-click to resume."
         if s == "ask":
+            if self.pending and self.pending[0].kind == "takeover":
+                return "Janus: Claude wants to use your keyboard and mouse, see the card"
             return "Janus: a Claude session is asking for permission"
         if s == "help":
             return "Janus: halted. Claude needs you, see the card"
+        lease = self.lease_project or ("a Claude session" if self.lease_session else "")
         if s == "active":
-            return f"Janus: Claude is acting{f' ({self.current})' if self.current else ''}"
+            drive = f", {lease} has your keyboard and mouse" if lease else ""
+            return f"Janus: Claude is acting{f' ({self.current})' if self.current else ''}{drive}"
+        if lease:
+            return (f"Janus: {lease} has your keyboard and mouse. "
+                    "Right-click → Take back control, or press F10.")
         n = len(self.allowed_sessions)
         allowed = f", {n} session{'s' if n != 1 else ''} allowed" if n else ""
         return f"Janus: idle, {self.calls} calls so far{allowed}. Press F10 to stop Claude."

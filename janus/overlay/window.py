@@ -104,6 +104,10 @@ class CubeWindow(QWidget):
         self.timer.start(STATES["idle"]["ms"])
         hub.changed.connect(self._on_change)
         self._on_change()
+        # Ends a keyboard-and-mouse takeover lease once Claude has been idle long enough.
+        self.lease_timer = QTimer(self)
+        self.lease_timer.timeout.connect(hub.check_lease)
+        self.lease_timer.start(1000)
         exclude_from_capture(self)
 
     # ---------- animation ----------
@@ -198,6 +202,8 @@ class CubeWindow(QWidget):
         agent = QAction("Open Claude coordinator (projects)", m)
         agent.triggered.connect(lambda: open_agent(self.hub))
         project_menu = self._projects_menu(m)
+        take_back = QAction("Take back control (keyboard and mouse)", m)  # only while a lease is on
+        take_back.triggered.connect(self.hub.take_back)
         stop = QAction("Stop Claude now (F10)", m)
         stop.triggered.connect(lambda: self.hub.kill("menu"))
         resume = QAction("Resume", m)
@@ -224,6 +230,11 @@ class CubeWindow(QWidget):
         shown: list[QAction] = []  # the session lines currently in the menu
 
         def refresh() -> None:
+            lease = self.hub.lease_info()
+            take_back.setVisible(lease is not None)
+            if lease is not None:
+                who = (lease["project"] or "Claude").replace("&", "&&")
+                take_back.setText(f"Take back control ({who} has your keyboard and mouse)")
             stop.setEnabled(not self.hub.stopped)
             resume.setEnabled(self.hub.stopped)
             rs = rd.status() if rd is not None else {"speaking": False, "paused": False}
@@ -242,7 +253,7 @@ class CubeWindow(QWidget):
         m.addAction(watch)
         m.addSeparator()
         sessions_end = m.addSeparator()  # the open sessions go just above this line
-        for a in (stop, resume, pause_reading, stop_reading):
+        for a in (take_back, stop, resume, pause_reading, stop_reading):
             m.addAction(a)
         m.addSeparator()
         if reader_menu is not None:

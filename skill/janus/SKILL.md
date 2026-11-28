@@ -19,6 +19,25 @@ cut you off.
 - Start every Janus task with `janus_status`. If it isn't available, Janus isn't running;
   tell the user to double-click **Janus** on the desktop.
 
+## Taking over the keyboard and mouse (Janus asks the user first)
+
+Before your **first** input call (`type_text`, `press_keys`, `mouse_click`, `mouse_drag`, `scroll`,
+`click_element`, `set_text`, `element_action`, `focus_window`, `window_action`, `launch_app`,
+`open_path`, `run_installer`, `run_powershell`, `mt4_setup`) Janus shows the user a card:
+**"Claude wants to use your keyboard and mouse"**, **Continue** / **Not now**. Your call waits (up
+to 110 s). It happens in every mode, auto included, and no parameter skips it. Look-only tools
+(`screenshot`, `find_elements`, `get_ui_tree`, `read_text`, `list_windows`, `wizard_view`, ...) and
+`need_user` never ask.
+- **Continue** gives your session a lease: later input calls don't ask, until you've sent no
+  input for 2 minutes (the user can change `takeover_idle_seconds`), the user presses F10, or they
+  click **Take back control** on the cube. Then the next input call asks again.
+- **`TAKEOVER_DECLINED`** (Not now, no answer, or they took back control): **stop and ask the user
+  in chat** whether and when you may use their keyboard and mouse. Don't retry; for about 60 s
+  Janus refuses your input anyway.
+- `BUSY` on an input call: another session holds the keyboard and mouse.
+- Good practice: call `need_user` first to say what you're about to do ("I'll fill in the form in
+  Chrome; take your hands off the keyboard, then click Done"), then do the step's input together.
+
 ## When you're stuck: `need_user` (don't just stop)
 
 If the next step needs something only the user can do (password or passphrase, sign-in, 2FA
@@ -98,6 +117,8 @@ look again.
 - `STOPPED_BY_USER`: the user pressed F10. **Stop immediately.** Say what you were doing and
   ask before continuing; they resume Janus from the cube's right-click menu.
 - `BUSY`: another Claude session is driving. Wait a little and retry, or tell the user.
+- `TAKEOVER_DECLINED`: the user didn't let you take their keyboard and mouse (or took them back).
+  Stop and ask in chat; don't retry.
 - Denied by the permission card: don't retry the same action. Ask the user.
 - `PROTECTED_APP`: a protected app (MetaTrader) blocked it, and the user declined the **guard card**
   (Deny / Allow once / Allow 2 minutes). Only trigger guard-blocked actions the user asked for;

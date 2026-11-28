@@ -48,6 +48,47 @@ Every Janus tool call goes through a Claude Code PreToolUse hook (`janus/hook.py
 `janus_status` is always allowed so Claude can check whether Janus is running.
 Windows admin (UAC) prompts are never automated; you approve those yourself.
 
+## Keyboard and mouse takeover
+
+Janus asks before any Claude session uses your keyboard and mouse, so your own typing never gets
+mixed into Claude's. It is decided inside Janus (`Hub.takeover` in `janus/state.py`, on the gate the
+hook calls), in every Claude mode including auto, and no tool or parameter can skip it.
+
+- **Input tools** (need a takeover): `type_text`, `press_keys`, `mouse_click`, `mouse_drag`, `scroll`,
+  `click_element`, `set_text`, `element_action`, `focus_window`, `window_action`, `launch_app`,
+  `open_path`, `run_installer`, `run_powershell` (it runs on your desktop and can open windows or send
+  keys) and `mt4_setup` (`INPUT_TOOLS` in `state.py`).
+- **Never ask**: the look-only tools (`screenshot`, `find_elements`, `get_ui_tree`, `read_text`,
+  `list_windows`, `wizard_view`, `screen_info`, `janus_status`, `clipboard_get`, `winget_search`,
+  `winget_list`, `installed_apps`, `wait_for_window`, `wait_for_element`), the ones that send no input
+  (`clipboard_set`, silent `winget_install` / `upgrade` / `uninstall`, `trade_*`) and `need_user`.
+
+| What happens | Result |
+|---|---|
+| A session's first input call | The card **"Claude wants to use your keyboard and mouse"** pops up on top of everything (with the same sound and tray notification as `need_user`; the cube turns amber): the session's folder and short id, the tool, its target (window, element, point, program) and the window in front now. Buttons **Continue** / **Not now**. The call waits up to 110 s |
+| **Continue** | That session gets a lease: its input calls go through without asking. The cube shows Claude driving as usual, and its tooltip says who has your keyboard and mouse |
+| The lease ends | After `takeover_idle_seconds` (120 s) with no input from that session (a long call such as typing or an installer counts as input until it ends), on **F10**, or on cube right-click → **Take back control (… has your keyboard and mouse)**. Typing or a drag that is still running stops. The tray says "You have the keyboard and mouse back"; the next input call asks again |
+| **Not now**, or no answer in 110 s | The call fails with `TAKEOVER_DECLINED` (telling Claude to stop and ask you in chat, not retry). For `takeover_decline_cooldown_seconds` (60 s) that session's input is refused at once with no new card. Take back control does the same, so no card pops up right after it |
+| Another session wants input while one holds the lease (or while the card is open) | `BUSY`, no card. Its look-only calls work as before |
+| Not in auto mode | The usual permission card comes first, then the takeover card (both fit in the hook's 125 s) |
+
+Settings in `%LOCALAPPDATA%\Janus\config.json`:
+
+```json
+{ "ask_before_takeover": true, "takeover_idle_seconds": 120, "takeover_decline_cooldown_seconds": 60 }
+```
+
+`ask_before_takeover` is read once when Janus starts (so a running session can't switch it off for
+itself; restart Janus after changing it). The two times are read on every use (idle 10 s to 1 hour,
+cooldown 5 s to 1 hour). No MCP tool changes them. `janus_status` reports `takeover`
+(`ask_before_takeover`, `lease_active`, `lease_project`).
+
+The actions log records `takeover_requested`, `takeover_granted`, `takeover_declined` (reason
+`not now` / `timeout`) and `takeover_ended` (reason `idle`, `take_back`, `F10` or `menu`).
+Tests: `tests/takeover_test.py` (22, no desktop input and no card on screen: a fake card answers,
+and the real card widget is checked on Qt's offscreen platform). From WSL:
+`./.venv/Scripts/python.exe -m pytest tests/takeover_test.py`.
+
 ## Run
 
 Janus starts manually.
@@ -66,6 +107,7 @@ Starting it twice shows "Janus is already running".
 | Press **F10** anywhere | Claude is cut off at once: the cube turns red, held keys and mouse buttons are released, and every tool call fails with `STOPPED_BY_USER` |
 | Double-click the cube | Opens the Claude coordinator (see the next row) |
 | Right-click the cube or the tray icon | Open Claude coordinator (projects) (Windows Terminal tab `claude: coordinator` → WSL Ubuntu → the projects root `~/projects` → `claude`, so that folder's `CLAUDE.md` applies; it connects to Janus by itself), Stop now, Resume, Open log folder, Show/hide cube, Quit. Change the folder/command with `JANUS_AGENT_DIR` (defaults to `JANUS_PROJECTS_DIR`; set it to `~` for the old home-folder behaviour), `JANUS_AGENT_DISTRO`, `JANUS_AGENT_COMMAND` |
+| Right-click → **Take back control** | Shown while a Claude session holds your keyboard and mouse (see "Keyboard and mouse takeover"): ends its lease at once |
 | Right-click → **Open Claude in project ▸** | One entry per folder directly inside `~/projects` in the same WSL distro (hidden folders left out, A-Z). Click one to open a Windows Terminal tab titled `claude: <folder>` running `claude` in that folder (the same command as the coordinator entry, only `--cd` is that folder; the root itself is the coordinator entry). The list is read through `wsl.exe` in the background at start-up and every time the menu opens, so the menu shows the last known list at once and updates itself while open; new folders appear without a restart. "Projects folder not found" if it isn't there. Folders whose names contain `;`, `"` or `\` are shown greyed out (Windows Terminal can't pass them safely). Change the folder with `JANUS_PROJECTS_DIR` (`~/...` or an absolute Linux path) |
 | Terminal look | Every terminal these entries open is a new Windows Terminal window of 100×26 (`wt --size`, set with `JANUS_TERMINAL_SIZE`, e.g. `120,30`) using the hidden profile "Janus Claude" with a 9 pt font (`JANUS_TERMINAL_FONT_SIZE`). Windows Terminal has no font flag, so Janus writes that profile as a fragment, `%LOCALAPPDATA%\Microsoft\Windows Terminal\Fragments\Janus\janus.json`, at start-up and before each launch when it is missing or out of date (`agents.ensure_profile`). Windows Terminal reads fragments when it starts, so a new or changed one applies after every Windows Terminal window has been closed once; until then (or if the file can't be written) the tab opens with your default profile |
 | Right-click → the open Claude sessions | Listed right under "Open Claude coordinator (projects)", one line per Windows Terminal tab running Claude: its task (the tab title Claude sets) and an orange dot = waiting for you or blue dot = working; waiting ones first. Click one to bring its window to the front and switch to its tab. Read fresh every time the menu opens (`janus/agents.py`: `list_sessions`, `focus_session`) |

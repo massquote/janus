@@ -45,6 +45,26 @@ A Claude Code hook sends every Janus call through a permission gate:
 Windows **admin (UAC) prompts can never be clicked by you**. That's a Windows safety rule.
 The user approves those.
 
+### Taking over the keyboard and mouse
+
+Before your **first** call that types, clicks, scrolls, drags or changes the window in front
+(`type_text`, `press_keys`, `mouse_click`, `mouse_drag`, `scroll`, `click_element`, `set_text`,
+`element_action`, `focus_window`, `window_action`, `launch_app`, `open_path`, `run_installer`,
+`run_powershell`, `mt4_setup`), Janus shows the user a card on top of everything:
+**"Claude wants to use your keyboard and mouse"** with **Continue** / **Not now** (sound and
+notification too). Your call waits for the answer (up to 110 s). This happens in every mode,
+auto included, and nothing you pass can skip it. Look-only tools and `need_user` never ask.
+
+- **Continue**: you hold a lease. Your input calls go through without asking until you send no
+  input for 2 minutes (the user's `takeover_idle_seconds`), the user presses F10, or they choose
+  **Take back control** on the cube. After that your next input call asks again.
+- **Not now** or no answer: the call fails with `TAKEOVER_DECLINED`. **Stop and ask the user in
+  chat**; don't retry. For about 60 s more input from you is refused without a card.
+- Another session holding the lease, or a card open for it: `BUSY`.
+- Where you can, call `need_user` first to say what you're about to do (e.g. "I'll fill in the form
+  in Chrome; keep your hands off the keyboard for a minute, then click Done"), and do all the input
+  of one step together rather than spread over minutes of thinking.
+
 ## 3. Tools
 
 `window` parameters accept a handle from `list_windows`, a title (or part of one), or an app name
@@ -148,6 +168,7 @@ SDK platform and an emulator image → set `ANDROID_HOME` (PowerShell, then veri
 |---|---|---|
 | `STOPPED_BY_USER` | The user pressed F10 | Stop immediately. Say what you were doing; ask before continuing |
 | `BUSY` | Another session is driving | Wait the seconds given and retry, or tell the user |
+| `TAKEOVER_DECLINED` | The user said Not now to the keyboard-and-mouse card, didn't answer it, or took back control | Stop. Ask the user in chat whether and when you may use their keyboard and mouse. Don't retry |
 | Denied by the permission card | The user said no | Don't retry the same thing; ask |
 | `NOT_APPROVED` | The hook isn't installed for this Claude Code | Have the user run `install_claude.py --packaged` (section 1) |
 | `Could not bring "…" to the front` | Input would have gone to the wrong window | `focus_window` again or click into the window first |

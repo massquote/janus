@@ -1,4 +1,5 @@
-"""Permission card: appears beside the cube when a session (not in auto mode) wants control."""
+"""Janus's card beside the cube: permission (a session not in auto mode wants control), takeover
+(Claude wants your keyboard and mouse), guard, trade and "Claude needs you" (need_user)."""
 
 import time
 
@@ -23,6 +24,11 @@ QPushButton:hover {{ border-color: #5fd4ff; }}
 QPushButton#allow {{ background: #5fd4ff; color: #071018; border-color: #5fd4ff; font-weight: 600; }}
 QPushButton#deny:hover {{ border-color: #ff5d6c; color: #ff8a95; }}
 """
+
+
+def _esc(text: str) -> str:
+    """Folder and tool names go into rich text; keep < and & literal."""
+    return (text or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 class PermissionCard(QWidget):
@@ -81,7 +87,7 @@ class PermissionCard(QWidget):
             self.hide()
             self.timer.stop()
             return
-        self.session_btn.setVisible(req.kind not in ("trade", "help"))
+        self.session_btn.setVisible(req.kind not in ("trade", "help", "takeover"))
         self.once_btn.setStyleSheet("")
         self.session_btn.setStyleSheet("")
         self.once_btn.setText("Allow once")
@@ -101,6 +107,26 @@ class PermissionCard(QWidget):
             self.deny_btn.setText(req.labels[1])
             self.once_btn.setStyleSheet(
                 f"background:{VIOLET};color:#0d0716;border-color:{VIOLET};font-weight:600;")
+        elif req.kind == "takeover":
+            self.title.setText("Claude wants to use your keyboard and mouse")
+            short = f" <span style='color:#8597ad'>(session {req.session[:8]})</span>" if req.session else ""
+            self.who.setText(
+                f"Claude in <b>{_esc(req.project) or 'an unknown folder'}</b>{short} wants to take over "
+                f"your keyboard and mouse, starting with <b>{_esc(req.tool)}</b>."
+                "<br><span style='color:#8597ad'>Take your hands off the keyboard and mouse, then "
+                "click Continue. Get them back any time: F10, or right-click the cube → "
+                "Take back control.</span>"
+            )
+            lines = []
+            if req.detail:
+                lines.append(f"Target: {req.detail}")
+            if req.where:
+                lines.append(f"Window in front: {req.where}")
+            self.detail.setText("\n".join(lines)[:400] or "No target window given")
+            self.once_btn.setText(req.labels[0])
+            self.deny_btn.setText(req.labels[1])
+            self.once_btn.setStyleSheet(
+                "background:#5fd4ff;color:#071018;border-color:#5fd4ff;font-weight:600;")
         elif req.kind == "trade":
             self.title.setText(req.tool)  # e.g. "Trade plan: SELL GBPUSD"
             self.who.setText("<span style='color:#8597ad'>Claude proposes this. Nothing is sent unless you "
@@ -145,6 +171,8 @@ class PermissionCard(QWidget):
         more = f" · {n - 1} more waiting" if n > 1 else ""
         if self.req.kind == "help":
             self.countdown.setText(f"Claude waits {left // 60}:{left % 60:02d} more · F10 stops Claude{more}")
+        elif self.req.kind == "takeover":
+            self.countdown.setText(f"Counts as Not now in {left} s · F10 stops Claude{more}")
         else:
             self.countdown.setText(f"Denies automatically in {left} s · F10 denies everything{more}")
 

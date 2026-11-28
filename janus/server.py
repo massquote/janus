@@ -29,8 +29,11 @@ mcp = MCPServer(
         "Janus controls the user's Windows desktop. Call janus_status first. "
         f"The user can press {KILL_KEY} at any time to stop you; if a tool fails with "
         "STOPPED_BY_USER, stop and ask the user before trying again. If it fails with BUSY, "
-        "another session is driving; wait and retry. Prefer the CLI when it can do the job; "
-        "use Janus for GUI work the CLI can't reach."
+        "another session is driving; wait and retry. Before your first keyboard/mouse action "
+        "Janus asks the user on a card whether you may take over their keyboard and mouse; "
+        "where you can, call need_user first to say what you're about to do. If a tool fails "
+        "with TAKEOVER_DECLINED, stop and ask the user in chat; don't retry. Prefer the CLI "
+        "when it can do the job; use Janus for GUI work the CLI can't reach."
     ),
 )
 
@@ -218,6 +221,7 @@ def _uac_open() -> bool:
 def janus_status() -> dict:
     """Check that Janus is running, whether the user has stopped it, and what it can do."""
     stopped = bool(hub and hub.stopped)
+    lease = hub.lease_info() if hub is not None else None
     return {
         "running": True,
         "version": __version__,
@@ -231,6 +235,12 @@ def janus_status() -> dict:
         # Grows phase by phase; see PLAN.html.
         "capabilities": ["see", "act", "install"],
         "admin_prompt_open": _uac_open(),
+        # Keyboard/mouse tools need the user's "Continue" on Janus's takeover card first.
+        "takeover": {
+            "ask_before_takeover": bool(hub and hub.ask_before_takeover),
+            "lease_active": lease is not None,
+            "lease_project": lease["project"] if lease else "",
+        },
     }
 
 
@@ -331,6 +341,11 @@ def _should_stop() -> bool:
     return bool(hub and hub.cancel.is_set())
 
 
+def _input_stop() -> bool:
+    """For tools that type or click: F10, or the keyboard-and-mouse lease ended (Take back control)."""
+    return bool(hub and (hub.cancel.is_set() or hub.input_cancel.is_set()))
+
+
 @mcp.tool(annotations=ACTS)
 @tracked
 def focus_window(window: str) -> dict:
@@ -395,7 +410,7 @@ def set_text(element: str, text: str) -> dict:
     allows it, otherwise clicks it, selects all and types."""
     from .engine import act
 
-    return act.set_text(element, text, _should_stop)
+    return act.set_text(element, text, _input_stop)
 
 
 @mcp.tool(annotations=ACTS)
@@ -424,13 +439,13 @@ def type_text(text: str, window: str = "", mode: str = "auto", interval_ms: int 
     target = _input_target(window)
     _guard_keys(typing=True)
     if mode == "paste" or (mode == "auto" and len(text) > 3):
-        if _should_stop():
+        if _input_stop():
             return {"typed_characters": 0, "of": len(text), "stopped": True}
         inputs_send.paste_text(text)
         return {"typed_characters": len(text), "how": "paste", "into": target}
-    n = inputs_send.type_text(text, max(20, interval_ms) / 1000, _should_stop)
+    n = inputs_send.type_text(text, max(20, interval_ms) / 1000, _input_stop)
     return {"typed_characters": n, "of": len(text), "how": "keys", "into": target,
-            "stopped": n < len(text) and _should_stop()}
+            "stopped": n < len(text) and _input_stop()}
 
 
 def _guard_keys(keys: str = "", typing: bool = False) -> None:
@@ -470,7 +485,7 @@ def press_keys(keys: str, window: str = "") -> dict:
 
     target = _input_target(window)
     _guard_keys(keys)
-    return {"pressed": inputs_send.press_keys(keys, _should_stop), "into": target}
+    return {"pressed": inputs_send.press_keys(keys, _input_stop), "into": target}
 
 
 @mcp.tool(annotations=ACTS)
@@ -493,7 +508,7 @@ def mouse_drag(x1: int, y1: int, x2: int, y2: int, button: str = "left",
 
     guard.check_point(x1, y1)
     guard.check_point(x2, y2)
-    inputs_send.drag(x1, y1, x2, y2, button, max(50, duration_ms) / 1000, _should_stop)
+    inputs_send.drag(x1, y1, x2, y2, button, max(50, duration_ms) / 1000, _input_stop)
     return {"dragged": [[x1, y1], [x2, y2]]}
 
 
@@ -517,7 +532,7 @@ def launch_app(target: str, args: str = "", wait_seconds: float = 10) -> dict:
     setting), never another one."""
     from .engine import act
 
-    return act.launch_app(target, args, min(wait_seconds, 120), _should_stop)
+    return act.launch_app(target, args, min(wait_seconds, 120), _input_stop)
 
 
 @mcp.tool(annotations=ACTS)
@@ -538,7 +553,7 @@ def run_powershell(command: str, timeout: float = 60, cwd: str = "") -> dict:
     must run on this desktop session (e.g. it opens windows)."""
     from .engine import act
 
-    return act.run_powershell(command, min(timeout, 1800), cwd, _should_stop)
+    return act.run_powershell(command, min(timeout, 1800), cwd, _input_stop)
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -574,7 +589,7 @@ def mt4_setup(programs: list[str] | None = None, enable_live_trading: bool = Fal
     if not guard.request(what):
         raise GateError("PROTECTED_APP: the user declined the guard override for MT4 setup.")
     return mt4.setup(programs or ["JanusExport", "JanusSignals", "JanusExecutor"],
-                     enable_live_trading, _should_stop)
+                     enable_live_trading, _input_stop)
 
 
 @mcp.tool(annotations=RISKY)
@@ -610,6 +625,8 @@ def need_user(message: str, window: str = "", wait_seconds: float = 300) -> dict
     pops a notification and Windows plays a sound. Waits for their click (default 300 s, max 1800).
 
     Use this instead of ending your turn when you're stuck, then carry on by yourself.
+    Also good before a keyboard/mouse task: say what you're about to do, so the user expects
+    Janus's "Claude wants to use your keyboard and mouse" card (need_user itself never asks it).
     message: one or two plain sentences saying exactly what to do, e.g. "Type your passphrase in
     the Cygwin window and press Enter, then click Done."
     window: optional window (handle, title or app) brought to the front first so they can act at once.
@@ -711,7 +728,7 @@ def run_installer(path: str, args: str = "", wait_seconds: float = 30) -> dict:
     (e.g. '/S', '/quiet') when you know the installer supports them."""
     from .engine import install
 
-    return install.run_installer(path, args, min(wait_seconds, 300), _should_stop)
+    return install.run_installer(path, args, min(wait_seconds, 300), _input_stop)
 
 
 @mcp.tool(annotations=READ_ONLY)
