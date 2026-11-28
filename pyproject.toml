@@ -1,0 +1,36 @@
+[project]
+name = "janus"
+version = "0.1.0"
+description = "Local MCP server that lets Claude Code sessions see and drive the Windows desktop"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "mcp[cli]>=2.3,<3",
+    "pyside6>=6.7",
+    "PyOpenGL>=3.1",
+    "pywinauto>=0.6.8",
+    "pywin32>=306",
+    "mss>=9.0",
+    "pillow>=10.0",
+    "pyautogui>=0.9.54",
+    "psutil>=5.9",
+]
+
+[project.scripts]
+janus = "janus.__main__:main"
+
+[project.gui-scripts]
+janusw = "janus.__main__:main"  # no console window; used by the desktop shortcut
+
+[tool.hatch.build.targets.wheel]
+artifacts = ["janus/overlay/*.frag"]
+
+[dependency-groups]
+dev = ["pyinstaller>=6.0", "pytest>=8.0", "ruff>=0.5"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 100

@@ -1,0 +1,250 @@
+{
+  "generated": "2026-11-19T05:48:35",
+  "data_exported": "2026.11.19 05:47:57",
+  "data_age_minutes": 0.6,
+  "session_utc": "between sessions (thin liquidity)",
+  "risk_pct": 2.0,
+  "balance": "37.15",
+  "currency": "USD",
+  "pairs": [
+    {
+      "pair": "AUDUSD",
+      "symbol": "AUDUSD",
+      "price": "0.67133",
+      "bias": "SHORT bias",
+      "timeframes_aligned_with_H4": "3/3",
+      "per_tf": {
+        "D1": {
+          "price": "0.67133",
+          "direction": "down",
+          "score": -4,
+          "adx": 37.5,
+          "strength": "strong",
+          "ema20": "0.68763",
+          "ema50": "0.69568",
+          "ema200": "0.69715",
+          "ema20_slope_atr": -2.57,
+          "rsi": 26.1,
+          "structure": "mixed swings",
+          "note": "",
+          "last_swing_high": "0.70680",
+          "last_swing_low": "0.68942",
+          "bar_time": "2026.11.18 00:00",
+          "atr_pips": 51.2
+        },
+        "H4": {
+          "price": "0.67133",
+          "direction": "down",
+          "score": -5,
+          "adx": 59.4,
+          "strength": "strong",
+          "ema20": "0.67471",
+          "ema50": "0.68061",
+          "ema200": "0.69315",
+          "ema20_slope_atr": -2.01,
+          "rsi": 23.6,
+          "structure": "lower highs & lower lows",
+          "note": "",
+          "last_swing_high": "0.68855",
+          "last_swing_low": "0.67201",
+          "bar_time": "2026.11.18 20:00",
+          "atr_pips": 17.6
+        },
+        "H1": {
+          "price": "0.67133",
+          "direction": "down",
+          "score": -5,
+          "adx": 33.2,
+          "strength": "strong",
+          "ema20": "0.67224",
+          "ema50": "0.67336",
+          "ema200": "0.68077",
+          "ema20_slope_atr": -0.77,
+          "rsi": 39.0,
+          "structure": "lower highs & lower lows",
+          "note": "",
+          "last_swing_high": "0.67372",
+          "last_swing_low": "0.67064",
+          "bar_time": "2026.11.18 23:00",
+          "atr_pips": 9.1
+        },
+        "M15": {
+          "price": "0.67133",
+          "direction": "down",
+          "score": -4,
+          "adx": 19.4,
+          "strength": "weak",
+          "ema20": "0.67152",
+          "ema50": "0.67191",
+          "ema200": "0.67328",
+          "ema20_slope_atr": -0.9,
+          "rsi": 44.2,
+          "structure": "mixed swings",
+          "note": "",
+          "last_swing_high": "0.67172",
+          "last_swing_low": "0.67087",
+          "bar_time": "2026.11.18 23:45",
+          "atr_pips": 3.8
+        }
+      },
+      "levels_above": [
+        "0.67201",
+        "0.67259",
+        "0.67497"
+      ],
+      "levels_below": [
+        "0.67126",
+        "0.67064"
+      ],
+      "scenarios": [
+        {
+          "side": "short",
+          "idea": "sell a pullback toward H1 EMA20/EMA50 or the nearest resistance, with M15 turning down",
+          "zone": "0.67224 - 0.67336",
+          "invalidation": "0.67395",
+          "stop_pips": 26.2,
+          "target_1R5": "0.66740",
+          "target_2R": "0.66609",
+          "first_support": "0.67126",
+          "sizing_at_2pct": {
+            "lots": 0.01,
+            "risk_money": 0.74,
+            "actual_risk": 2.62,
+            "actual_pct": 7.0,
+            "raised_to_min_lot": true,
+            "too_risky": true
+          },
+          "cost_pct_of_stop": 3.4
+        }
+      ],
+      "cautions": [
+        "H4 RSI 23.6: price is stretched at the lows; only sell a real pullback, never the low",
+        "AUD event Thu 00:30 UTC (in 161 min): Australia employment change + unemployment (Oct).",
+        "near the NY close / rollover: widest spreads of the day; don't open (KNOWLEDGE \u00a74)"
+      ],
+      "spread_pips": 0.9,
+      "cost_pips": 0.9,
+      "score": 3.41
+    },
+    {
+      "pair": "NZDUSD",
+      "symbol": "NZDUSD",
+      "price": "0.54919",
+      "bias": "SHORT bias",
+      "timeframes_aligned_with_H4": "3/3",
+      "per_tf": {
+        "D1": {
+          "price": "0.54919",
+          "direction": "down",
+          "score": -5,
+          "adx": 37.4,
+          "strength": "strong",
+          "ema20": "0.55769",
+          "ema50": "0.56442",
+          "ema200": "0.57666",
+          "ema20_slope_atr": -1.5,
+          "rsi": 33.2,
+          "structure": "lower highs & lower lows",
+          "note": "",
+          "last_swing_high": "0.56581",
+          "last_swing_low": "0.55275",
+          "bar_time": "2026.11.18 00:00",
+          "atr_pips": 45.4
+        },
+        "H4": {
+          "price": "0.54919",
+          "direction": "down",
+          "score": -5,
+          "adx": 36.8,
+          "strength": "strong",
+          "ema20": "0.55075",
+          "ema50": "0.55404",
+          "ema200": "0.56167",
+          "ema20_slope_atr": -1.54,
+          "rsi": 34.1,
+          "structure": "lower highs & lower lows",
+          "note": "",
+          "last_swing_high": "0.55070",
+          "last_swing_low": "0.54820",
+          "bar_time": "2026.11.18 20:00",
+          "atr_pips": 14.3
+        },
+        "H1": {
+          "price": "0.54919",
+          "direction": "down",
+          "score": -4,
+          "adx": 25.1,
+          "strength": "strong",
+          "ema20": "0.54933",
+          "ema50": "0.54988",
+          "ema200": "0.55412",
+          "ema20_slope_atr": -0.22,
+          "rsi": 47.5,
+          "structure": "lower highs & lower lows",
+          "note": "",
+          "last_swing_high": "0.54973",
+          "last_swing_low": "0.54833",
+          "bar_time": "2026.11.18 23:00",
+          "atr_pips": 6.8
+        },
+        "M15": {
+          "price": "0.54919",
+          "direction": "down",
+          "score": -4,
+          "adx": 10.3,
+          "strength": "weak",
+          "ema20": "0.54915",
+          "ema50": "0.54923",
+          "ema200": "0.54983",
+          "ema20_slope_atr": -0.34,
+          "rsi": 50.5,
+          "structure": "mixed swings",
+          "note": "trend signals but ADX is low: treat as drifting/ranging",
+          "last_swing_high": "0.54932",
+          "last_swing_low": "0.54872",
+          "bar_time": "2026.11.18 23:45",
+          "atr_pips": 2.7
+        }
+      },
+      "levels_above": [
+        "0.54950",
+        "0.54973",
+        "0.55070"
+      ],
+      "levels_below": [
+        "0.54900",
+        "0.54869",
+        "0.54820"
+      ],
+      "scenarios": [
+        {
+          "side": "short",
+          "idea": "sell a pullback toward H1 EMA20/EMA50 or the nearest resistance, with M15 turning down",
+          "zone": "0.54933 - 0.54988",
+          "invalidation": "0.54990",
+          "stop_pips": 7.1,
+          "target_1R5": "0.54812",
+          "target_2R": "0.54777",
+          "first_support": "0.54900",
+          "sizing_at_2pct": {
+            "lots": 0.01,
+            "risk_money": 0.74,
+            "actual_risk": 0.71,
+            "actual_pct": 1.9,
+            "raised_to_min_lot": false,
+            "too_risky": false
+          },
+          "cost_pct_of_stop": 16.9
+        }
+      ],
+      "cautions": [
+        "cost 1.2 pips is over 15% of H1 ATR 6.8 pips (KNOWLEDGE \u00a72)",
+        "short: cost is 16.9% of the 7.1-pip stop (> 10%, KNOWLEDGE \u00a72)",
+        "near the NY close / rollover: widest spreads of the day; don't open (KNOWLEDGE \u00a74)"
+      ],
+      "spread_pips": 1.2,
+      "cost_pips": 1.2,
+      "score": 2.22
+    }
+  ]
+}

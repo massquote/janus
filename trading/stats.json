@@ -1,0 +1,497 @@
+{
+ "generated": "2026-11-17T19:20:26",
+ "horizon_h1_bars": 24,
+ "rr": 2.0,
+ "history": {
+  "EURUSD": [
+   "2026-07-21",
+   "2026-11-17"
+  ],
+  "GBPUSD": [
+   "2026-07-21",
+   "2026-11-17"
+  ],
+  "USDJPY": [
+   "2026-07-21",
+   "2026-11-17"
+  ],
+  "AUDUSD": [
+   "2026-07-21",
+   "2026-11-17"
+  ],
+  "USDCAD": [
+   "2026-07-21",
+   "2026-11-17"
+  ],
+  "USDCHF": [
+   "2026-07-21",
+   "2026-11-17"
+  ],
+  "NZDUSD": [
+   "2026-07-21",
+   "2026-11-17"
+  ]
+ },
+ "replay": {
+  "EURUSD": {
+   "n": 12,
+   "win_rate": 58.3,
+   "expectancy_R": 0.539,
+   "total_R": 6.47,
+   "max_drawdown_R": 1.68,
+   "worst_losing_streak": 2,
+   "targets": 4,
+   "stops": 3,
+   "timeouts": 5
+  },
+  "GBPUSD": {
+   "n": 16,
+   "win_rate": 31.2,
+   "expectancy_R": -0.152,
+   "total_R": -2.43,
+   "max_drawdown_R": 4.0,
+   "worst_losing_streak": 4,
+   "targets": 3,
+   "stops": 10,
+   "timeouts": 3
+  },
+  "USDJPY": {
+   "n": 8,
+   "win_rate": 0.0,
+   "expectancy_R": -0.902,
+   "total_R": -7.21,
+   "max_drawdown_R": 7.21,
+   "worst_losing_streak": 8,
+   "targets": 0,
+   "stops": 7,
+   "timeouts": 1
+  },
+  "AUDUSD": {
+   "n": 9,
+   "win_rate": 33.3,
+   "expectancy_R": 0.0,
+   "total_R": 0.0,
+   "max_drawdown_R": 2.0,
+   "worst_losing_streak": 2,
+   "targets": 3,
+   "stops": 6,
+   "timeouts": 0
+  },
+  "USDCAD": {
+   "n": 19,
+   "win_rate": 26.3,
+   "expectancy_R": -0.377,
+   "total_R": -7.16,
+   "max_drawdown_R": 7.16,
+   "worst_losing_streak": 5,
+   "targets": 1,
+   "stops": 12,
+   "timeouts": 6
+  },
+  "USDCHF": {
+   "n": 11,
+   "win_rate": 27.3,
+   "expectancy_R": -0.263,
+   "total_R": -2.89,
+   "max_drawdown_R": 5.14,
+   "worst_losing_streak": 6,
+   "targets": 1,
+   "stops": 7,
+   "timeouts": 3
+  },
+  "NZDUSD": {
+   "n": 13,
+   "win_rate": 38.5,
+   "expectancy_R": 0.027,
+   "total_R": 0.35,
+   "max_drawdown_R": 7.0,
+   "worst_losing_streak": 7,
+   "targets": 3,
+   "stops": 7,
+   "timeouts": 3
+  }
+ },
+ "replay_all": {
+  "n": 88,
+  "win_rate": 31.8,
+  "expectancy_R": -0.146,
+  "total_R": -12.88,
+  "max_drawdown_R": 23.47,
+  "worst_losing_streak": 11,
+  "targets": 15,
+  "stops": 52,
+  "timeouts": 21
+ },
+ "table": {
+  "adx <20 | normal | H1 not aligned | pullback": {
+   "n": 464,
+   "target": 165,
+   "stop": 289,
+   "timeout": 10,
+   "sumR": 41.24317677958065,
+   "p_target": 35.6,
+   "p_stop": 62.3,
+   "expectancy_R": 0.089
+  },
+  "ALL bars with an H4 trend": {
+   "n": 4629,
+   "target": 1387,
+   "stop": 2991,
+   "timeout": 251,
+   "sumR": -117.09851651246714,
+   "p_target": 30.0,
+   "p_stop": 64.6,
+   "expectancy_R": -0.025
+  },
+  "adx <20 | normal | H1 aligned | pullback": {
+   "n": 406,
+   "target": 120,
+   "stop": 278,
+   "timeout": 8,
+   "sumR": -33.2815599086363,
+   "p_target": 29.6,
+   "p_stop": 68.5,
+   "expectancy_R": -0.082
+  },
+  "adx <20 | extended | H1 aligned | pullback": {
+   "n": 148,
+   "target": 34,
+   "stop": 99,
+   "timeout": 15,
+   "sumR": -28.73238221478765,
+   "p_target": 23.0,
+   "p_stop": 66.9,
+   "expectancy_R": -0.194
+  },
+  "adx 20-30 | extended | H1 aligned | no pullback": {
+   "n": 130,
+   "target": 39,
+   "stop": 89,
+   "timeout": 2,
+   "sumR": -8.765301910522005,
+   "p_target": 30.0,
+   "p_stop": 68.5,
+   "expectancy_R": -0.067
+  },
+  "adx 20-30 | extended | H1 aligned | pullback": {
+   "n": 320,
+   "target": 75,
+   "stop": 223,
+   "timeout": 22,
+   "sumR": -63.13280101374379,
+   "p_target": 23.4,
+   "p_stop": 69.7,
+   "expectancy_R": -0.197
+  },
+  "adx 20-30 | extended | H1 not aligned | pullback": {
+   "n": 21,
+   "target": 4,
+   "stop": 14,
+   "timeout": 3,
+   "sumR": -4.049743750568366,
+   "p_target": 19.0,
+   "p_stop": 66.7,
+   "expectancy_R": -0.193
+  },
+  "adx 20-30 | normal | H1 not aligned | pullback": {
+   "n": 492,
+   "target": 153,
+   "stop": 310,
+   "timeout": 29,
+   "sumR": 16.03606818412438,
+   "p_target": 31.1,
+   "p_stop": 63.0,
+   "expectancy_R": 0.033
+  },
+  "adx 20-30 | normal | H1 aligned | pullback": {
+   "n": 259,
+   "target": 57,
+   "stop": 183,
+   "timeout": 19,
+   "sumR": -65.44921830174526,
+   "p_target": 22.0,
+   "p_stop": 70.7,
+   "expectancy_R": -0.253
+  },
+  "adx <20 | extended | H1 not aligned | pullback": {
+   "n": 12,
+   "target": 2,
+   "stop": 9,
+   "timeout": 1,
+   "sumR": -5.357350684681245,
+   "p_target": 16.7,
+   "p_stop": 75.0,
+   "expectancy_R": -0.446
+  },
+  "adx <20 | normal | H1 aligned | no pullback": {
+   "n": 70,
+   "target": 28,
+   "stop": 42,
+   "timeout": 0,
+   "sumR": 14.0,
+   "p_target": 40.0,
+   "p_stop": 60.0,
+   "expectancy_R": 0.2
+  },
+  "adx 30-45 | extended | H1 aligned | no pullback": {
+   "n": 65,
+   "target": 27,
+   "stop": 37,
+   "timeout": 1,
+   "sumR": 17.920743733079576,
+   "p_target": 41.5,
+   "p_stop": 56.9,
+   "expectancy_R": 0.276
+  },
+  "adx 30-45 | stretched | H1 aligned | no pullback": {
+   "n": 156,
+   "target": 59,
+   "stop": 93,
+   "timeout": 4,
+   "sumR": 26.712421942927527,
+   "p_target": 37.8,
+   "p_stop": 59.6,
+   "expectancy_R": 0.171
+  },
+  "adx 30-45 | stretched | H1 aligned | pullback": {
+   "n": 160,
+   "target": 37,
+   "stop": 108,
+   "timeout": 15,
+   "sumR": -22.293329426240444,
+   "p_target": 23.1,
+   "p_stop": 67.5,
+   "expectancy_R": -0.139
+  },
+  "adx 30-45 | extended | H1 aligned | pullback": {
+   "n": 357,
+   "target": 95,
+   "stop": 232,
+   "timeout": 30,
+   "sumR": -30.65425783095789,
+   "p_target": 26.6,
+   "p_stop": 65.0,
+   "expectancy_R": -0.086
+  },
+  "adx 30-45 | normal | H1 not aligned | pullback": {
+   "n": 342,
+   "target": 115,
+   "stop": 217,
+   "timeout": 10,
+   "sumR": 19.026892157848096,
+   "p_target": 33.6,
+   "p_stop": 63.5,
+   "expectancy_R": 0.056
+  },
+  "adx 30-45 | normal | H1 aligned | pullback": {
+   "n": 155,
+   "target": 59,
+   "stop": 96,
+   "timeout": 0,
+   "sumR": 22.0,
+   "p_target": 38.1,
+   "p_stop": 61.9,
+   "expectancy_R": 0.142
+  },
+  "adx 45+ | stretched | H1 aligned | no pullback": {
+   "n": 114,
+   "target": 34,
+   "stop": 70,
+   "timeout": 10,
+   "sumR": 2.485252125150332,
+   "p_target": 29.8,
+   "p_stop": 61.4,
+   "expectancy_R": 0.022
+  },
+  "adx 45+ | stretched | H1 aligned | pullback": {
+   "n": 254,
+   "target": 82,
+   "stop": 151,
+   "timeout": 21,
+   "sumR": 18.273377822774602,
+   "p_target": 32.3,
+   "p_stop": 59.4,
+   "expectancy_R": 0.072
+  },
+  "adx 45+ | extended | H1 aligned | pullback": {
+   "n": 266,
+   "target": 73,
+   "stop": 167,
+   "timeout": 26,
+   "sumR": -20.230907596603302,
+   "p_target": 27.4,
+   "p_stop": 62.8,
+   "expectancy_R": -0.076
+  },
+  "adx 45+ | extended | H1 not aligned | pullback": {
+   "n": 29,
+   "target": 5,
+   "stop": 20,
+   "timeout": 4,
+   "sumR": -9.319969883693243,
+   "p_target": 17.2,
+   "p_stop": 69.0,
+   "expectancy_R": -0.321
+  },
+  "adx 45+ | normal | H1 not aligned | pullback": {
+   "n": 80,
+   "target": 23,
+   "stop": 51,
+   "timeout": 6,
+   "sumR": -0.288117445104632,
+   "p_target": 28.8,
+   "p_stop": 63.8,
+   "expectancy_R": -0.004
+  },
+  "adx 45+ | stretched | H1 not aligned | pullback": {
+   "n": 1,
+   "target": 0,
+   "stop": 1,
+   "timeout": 0,
+   "sumR": -1.0,
+   "p_target": 0.0,
+   "p_stop": 100.0,
+   "expectancy_R": -1.0
+  },
+  "adx 30-45 | normal | H1 aligned | no pullback": {
+   "n": 3,
+   "target": 2,
+   "stop": 1,
+   "timeout": 0,
+   "sumR": 3.0,
+   "p_target": 66.7,
+   "p_stop": 33.3,
+   "expectancy_R": 1.0
+  },
+  "adx 30-45 | extended | H1 not aligned | pullback": {
+   "n": 23,
+   "target": 3,
+   "stop": 20,
+   "timeout": 0,
+   "sumR": -14.0,
+   "p_target": 13.0,
+   "p_stop": 87.0,
+   "expectancy_R": -0.609
+  },
+  "adx <20 | extended | H1 aligned | no pullback": {
+   "n": 83,
+   "target": 35,
+   "stop": 47,
+   "timeout": 1,
+   "sumR": 24.674713530391266,
+   "p_target": 42.2,
+   "p_stop": 56.6,
+   "expectancy_R": 0.297
+  },
+  "adx 20-30 | stretched | H1 aligned | no pullback": {
+   "n": 67,
+   "target": 12,
+   "stop": 48,
+   "timeout": 7,
+   "sumR": -22.432843282778805,
+   "p_target": 17.9,
+   "p_stop": 71.6,
+   "expectancy_R": -0.335
+  },
+  "adx 20-30 | stretched | H1 aligned | pullback": {
+   "n": 51,
+   "target": 20,
+   "stop": 30,
+   "timeout": 1,
+   "sumR": 10.570244517836201,
+   "p_target": 39.2,
+   "p_stop": 58.8,
+   "expectancy_R": 0.207
+  },
+  "adx 45+ | extended | H1 aligned | no pullback": {
+   "n": 8,
+   "target": 3,
+   "stop": 5,
+   "timeout": 0,
+   "sumR": 1.0,
+   "p_target": 37.5,
+   "p_stop": 62.5,
+   "expectancy_R": 0.125
+  },
+  "adx 45+ | normal | H1 aligned | pullback": {
+   "n": 28,
+   "target": 11,
+   "stop": 15,
+   "timeout": 2,
+   "sumR": 7.478482386230416,
+   "p_target": 39.3,
+   "p_stop": 53.6,
+   "expectancy_R": 0.267
+  },
+  "adx 20-30 | normal | H1 aligned | no pullback": {
+   "n": 32,
+   "target": 9,
+   "stop": 20,
+   "timeout": 3,
+   "sumR": 1.5410593894991518,
+   "p_target": 28.1,
+   "p_stop": 62.5,
+   "expectancy_R": 0.048
+  },
+  "adx 20-30 | normal | H1 not aligned | no pullback": {
+   "n": 4,
+   "target": 1,
+   "stop": 3,
+   "timeout": 0,
+   "sumR": -1.0,
+   "p_target": 25.0,
+   "p_stop": 75.0,
+   "expectancy_R": -0.25
+  },
+  "adx 45+ | normal | H1 aligned | no pullback": {
+   "n": 1,
+   "target": 0,
+   "stop": 1,
+   "timeout": 0,
+   "sumR": -1.0,
+   "p_target": 0.0,
+   "p_stop": 100.0,
+   "expectancy_R": -1.0
+  },
+  "adx <20 | stretched | H1 aligned | no pullback": {
+   "n": 13,
+   "target": 1,
+   "stop": 12,
+   "timeout": 0,
+   "sumR": -10.0,
+   "p_target": 7.7,
+   "p_stop": 92.3,
+   "expectancy_R": -0.769
+  },
+  "adx <20 | stretched | H1 aligned | pullback": {
+   "n": 9,
+   "target": 0,
+   "stop": 9,
+   "timeout": 0,
+   "sumR": -9.0,
+   "p_target": 0.0,
+   "p_stop": 100.0,
+   "expectancy_R": -1.0
+  },
+  "adx <20 | normal | H1 not aligned | no pullback": {
+   "n": 5,
+   "target": 4,
+   "stop": 1,
+   "timeout": 0,
+   "sumR": 7.0,
+   "p_target": 80.0,
+   "p_stop": 20.0,
+   "expectancy_R": 1.4
+  },
+  "adx 30-45 | normal | H1 not aligned | no pullback": {
+   "n": 1,
+   "target": 0,
+   "stop": 0,
+   "timeout": 1,
+   "sumR": -0.07316583184635422,
+   "p_target": 0.0,
+   "p_stop": 0.0,
+   "expectancy_R": -0.073
+  }
+ }
+}

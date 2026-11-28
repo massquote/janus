@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+build/
+dist/
+.ruff_cache/
+.pytest_cache/
+.venv*/
+# downloaded central-bank pages for the trading tests (35 MB); build_events.py fetches them again
+trading/data/sources/
+*.egg-info/
+# private key for the Chrome extension's manifest "key" (never commit it)
+*.pem

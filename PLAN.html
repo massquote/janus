@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Janus Build Plan</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: single reading column, live cube preview in the header, sections in build order */
+:root{
+  --bg:#070b12; --panel:#0e1521; --line:#1c2a3d; --fg:#dbe7f5; --muted:#8597ad;
+  --glow:#5fd4ff; --glow2:#b8f0ff; --warn:#ffb547; --stop:#ff5d6c; --ok:#5ee6a0;
+  --display:"Space Grotesk",system-ui,sans-serif; --body:"Inter",system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+  color-scheme:dark;
+}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){
+  --bg:#f3f7fb; --panel:#ffffff; --line:#d5e0ec; --fg:#0d1826; --muted:#52647a;
+  --glow:#0a8fc4; --glow2:#055f86; --warn:#a86400; --stop:#c72838; --ok:#13834d; color-scheme:light}}
+:root[data-theme="light"]{
+  --bg:#f3f7fb; --panel:#ffffff; --line:#d5e0ec; --fg:#0d1826; --muted:#52647a;
+  --glow:#0a8fc4; --glow2:#055f86; --warn:#a86400; --stop:#c72838; --ok:#13834d; color-scheme:light}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 var(--body)}
+.wrap{max-width:880px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:40px 80px}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;line-height:1.2;margin:0}
+h1{font-size:clamp(2.2rem,6vw,3.4rem);letter-spacing:-.02em}
+h2{font-size:1.5rem;margin-bottom:12px}
+h3{font-size:1.05rem;margin-bottom:6px}
+p{margin:0;max-width:68ch}
+code,kbd,pre{font-family:var(--mono);font-size:.86em}
+kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:1px 6px;background:var(--panel)}
+.eyebrow{font:500 .75rem var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--glow)}
+section{display:grid;gap:14px;padding-block:36px;border-top:1px solid var(--line)}
+.muted{color:var(--muted)}
+
+/* hero */
+.hero{display:grid;grid-template-columns:1fr auto;gap:32px;align-items:center;padding-bottom:36px}
+.hero>div{min-width:0;display:grid;gap:14px}
+@media (max-width:640px){.hero{grid-template-columns:1fr}.stage{justify-self:center}}
+.verdict{border-left:3px solid var(--ok);padding:10px 14px;background:var(--panel);border-radius:0 6px 6px 0}
+
+/* cube: rendered by a WebGL shader (ray-marched glass box with volumetric energy). Always "space" dark, by design. */
+.stage{width:220px;display:grid;gap:12px;justify-items:center}
+.scene{width:200px;height:200px;border-radius:12px;overflow:hidden;background:#03060c;border:1px solid var(--line);position:relative}
+.scene canvas{width:100%;height:100%;display:block}
+[hidden]{display:none!important}
+.scene .nogl{position:absolute;inset:0;display:grid;place-items:center;padding:16px;text-align:center;font:.75rem var(--mono);color:#8597ad}
+.states{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.states button{font:500 .72rem var(--mono);color:var(--muted);background:transparent;border:1px solid var(--line);border-radius:999px;padding:4px 10px;cursor:pointer}
+.states button[aria-pressed="true"]{color:var(--bg);background:var(--glow);border-color:var(--glow)}
+.states button:focus-visible{outline:2px solid var(--glow);outline-offset:2px}
+.cap{font:.78rem var(--mono);color:var(--muted);text-align:center;min-height:2.6em}
+
+/* diagram */
+.flow{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px}
+.flow svg{display:block;min-width:640px;width:100%;height:auto}
+.flow text{fill:var(--fg);font:13px var(--body)}
+.flow .sm{fill:var(--muted);font:11px var(--mono)}
+.flow rect{fill:var(--bg);stroke:var(--line)}
+.flow .hot{stroke:var(--glow)}
+.flow line,.flow path{stroke:var(--muted);fill:none}
+.flow .k{stroke:var(--stop)}
+
+/* grids & tables */
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.grid2>div{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px;min-width:0;display:grid;gap:4px;align-content:start}
+.tbl{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;min-width:560px;font-size:.9rem}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font:500 .72rem var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);background:var(--panel)}
+tr:last-child td{border-bottom:0}
+td code{color:var(--glow2)}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;margin:0;line-height:1.5}
+ol.phases{list-style:none;margin:0;padding:0;display:grid;gap:10px;counter-reset:p}
+ol.phases li{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:start;counter-increment:p}
+ol.phases li::before{content:"P" counter(p);font:500 .8rem var(--mono);color:var(--glow);border:1px solid var(--glow);border-radius:4px;padding:2px 7px;margin-top:2px}
+ol.phases li>div{min-width:0}
+ul{margin:0;padding-left:20px;display:grid;gap:6px}
+.pill{display:inline-block;font:500 .72rem var(--mono);padding:1px 8px;border-radius:999px;border:1px solid currentColor;white-space:nowrap}
+.pill.ok{color:var(--ok)}.pill.warn{color:var(--warn)}.pill.need{color:var(--glow)}
+section h3{margin-top:8px}
+.note{border-left:3px solid var(--warn);padding:10px 14px;background:var(--panel);border-radius:0 6px 6px 0}
+</style>
+
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <div>
+    <span class="eyebrow">Build plan · Python · Windows 11</span>
+    <h1>Janus</h1>
+    <p>A local Python service that lets any Claude Code session see and drive your Windows desktop: windows, Explorer, installers, settings. Think Playwright, but the page is your whole PC. A glowing cube sits on top of everything, tells you when Claude is in control, and <kbd>F10</kbd> cuts it off instantly.</p>
+    <p class="verdict"><strong>Do you make sense? Yes.</strong> Every piece is buildable with mature Python libraries. The one hard limit is Windows UAC: admin prompts run on a secure desktop that no program can click, so you'll approve those yourself. That's a safety feature, and it's covered below.</p>
+  </div>
+  <div class="stage">
+    <div class="scene" id="scene" data-s="active" role="img" aria-label="Preview of the Janus cube overlay">
+      <canvas id="gl"></canvas>
+      <div class="nogl" id="nogl" hidden>WebGL is turned off in this browser, so the cube can't be drawn.</div>
+    </div>
+    <div class="states" role="group" aria-label="Cube states">
+      <button id="s-idle" data-s="idle" aria-pressed="false">idle</button>
+      <button id="s-ask" data-s="ask" aria-pressed="false">asking</button>
+      <button id="s-active" data-s="active" aria-pressed="true">active</button>
+      <button id="s-stop" data-s="stop" aria-pressed="false">F10 stop</button>
+    </div>
+    <div class="cap" id="cap">Claude is acting. Energy surges, lightning inside.</div>
+  </div>
+</header>
+
+<section>
+  <span class="eyebrow">How it fits together</span>
+  <h2>One process, three jobs</h2>
+  <p><code>janus.exe</code> runs in your tray. It hosts an <strong>MCP server</strong> on <code>127.0.0.1</code> (the standard way Claude Code discovers tools), draws the <strong>cube overlay</strong>, and runs the <strong>F10 kill switch</strong>. Claude Code sessions connect to it; if Janus isn't running, the connection fails and Claude simply reports that the tool is offline.</p>
+  <div class="flow">
+    <svg viewBox="0 0 760 250" role="img" aria-label="Claude Code sessions connect over localhost to the Janus process, which gates actions through a permission check before driving Windows">
+      <rect x="10" y="30" width="150" height="44" rx="6"/><text x="24" y="57">Claude session A</text>
+      <rect x="10" y="94" width="150" height="44" rx="6"/><text x="24" y="121">Claude session B</text>
+      <text x="14" y="168" class="sm">any terminal, any project</text>
+      <path d="M160 52 C210 52 210 100 250 100"/><path d="M160 116 L250 116"/>
+      <text x="168" y="92" class="sm">MCP / HTTP</text>
+      <rect class="hot" x="250" y="14" width="300" height="220" rx="8"/>
+      <text x="266" y="40" style="font-weight:600">janus.exe</text>
+      <rect x="266" y="56" width="128" height="40" rx="5"/><text x="278" y="81">MCP server</text>
+      <rect x="406" y="56" width="128" height="40" rx="5"/><text x="418" y="81">Permission gate</text>
+      <rect x="266" y="108" width="268" height="40" rx="5"/><text x="278" y="133">Action engine (UIA · input · shell)</text>
+      <rect x="266" y="160" width="128" height="40" rx="5"/><text x="278" y="185">Cube overlay</text>
+      <rect x="406" y="160" width="128" height="40" class="k" rx="5"/><text x="418" y="185">F10 kill switch</text>
+      <line x1="394" y1="76" x2="406" y2="76"/>
+      <text x="266" y="222" class="sm">audit log → %LOCALAPPDATA%\Janus\logs</text>
+      <path d="M550 128 L610 128"/>
+      <rect x="610" y="70" width="140" height="116" rx="6"/>
+      <text x="624" y="96">Windows</text><text x="624" y="118" class="sm">windows, Explorer</text><text x="624" y="136" class="sm">installers, winget</text><text x="624" y="154" class="sm">settings, apps</text>
+    </svg>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">The connection</span>
+  <h2>Discovery and permission</h2>
+  <div class="grid2">
+    <div><h3>Register once</h3><p>Add Janus at user scope so every Claude Code session sees it:</p><pre>claude mcp add --scope user --transport http janus http://127.0.0.1:7878/mcp</pre></div>
+    <div><h3>Is it running?</h3><p>Claude calls <code>janus_status</code>. No answer means Janus is off and Claude falls back to plain CLI work. No polling needed.</p></div>
+    <div><h3>Follows Claude's auto mode</h3><p>If the Claude session is in auto mode, Janus acts without asking. Otherwise the cube turns amber and shows <em>Allow once</em>, <em>Allow this session</em>, <em>Deny</em>. Windows admin (UAC) prompts always wait for you. A Claude Code hook tells Janus which mode each session is in.</p></div>
+    <div><h3>One driver at a time</h3><p>Only one session holds the "wheel". A second session gets queued and asks again, so two Claudes never fight over your mouse.</p></div>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">Hard stop</span>
+  <h2>F10 kill switch</h2>
+  <ul>
+    <li>A global hotkey registered with Win32 <code>RegisterHotKey</code> (via <code>ctypes</code>), so it fires no matter which app is focused.</li>
+    <li>On press: cancel the running action, release any held keys and mouse buttons, revoke every session grant, turn the cube red. Claude gets <code>STOPPED_BY_USER</code> and must ask permission again.</li>
+    <li>The kill switch runs on its own thread, separate from the action engine, so a stuck action can't block it.</li>
+    <li>Backup: slamming the mouse into the top-left corner also stops (PyAutoGUI's failsafe).</li>
+  </ul>
+  <p class="note">Registering F10 globally means apps stop receiving F10 while Janus is running. In most Windows apps F10 only focuses the menu bar, so you lose little. If it gets in the way, the key is configurable.</p>
+</section>
+
+<section>
+  <span class="eyebrow">The tesseract</span>
+  <h2>Cube overlay</h2>
+  <div class="grid2">
+    <div><h3>Window</h3><p>PySide6, frameless, transparent background, always on top, hidden from the taskbar and Alt-Tab. Drag it anywhere; position is remembered.</p></div>
+    <div><h3>Rendering</h3><p>A small OpenGL cube with an additive glow shader and an inner light that pulses. Low GPU use when idle (redraws at 20 fps, 60 fps when active).</p></div>
+    <div><h3>States</h3><p>Idle: slow blue spin. Asking: amber. Active: fast spin and bright pulse. Stopped: red and still. Try them in the preview above.</p></div>
+    <div><h3>Interaction</h3><p>Hover shows which session is connected and the current action. Right-click opens Pause, Disconnect all, Open log, Quit.</p></div>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">What Claude can do</span>
+  <h2>Tool surface</h2>
+  <p>Same idea as Playwright: read the screen as structured elements first, and fall back to pixels only when an app exposes nothing. Windows UI Automation (UIA) gives button names, text fields and tree structure for most apps, which is far more reliable than clicking coordinates.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Group</th><th>MCP tools</th><th>Built on</th></tr></thead>
+    <tbody>
+      <tr><td>See</td><td><code>screenshot</code>, <code>list_windows</code>, <code>get_ui_tree</code>, <code>find_element</code>, <code>read_text</code></td><td>mss, pywinauto / uiautomation</td></tr>
+      <tr><td>Windows</td><td><code>focus_window</code>, <code>move_window</code>, <code>close_window</code>, <code>wait_for_window</code></td><td>pywinauto, pywin32</td></tr>
+      <tr><td>Act on elements</td><td><code>click_element</code>, <code>set_text</code>, <code>select_item</code>, <code>toggle</code>, <code>invoke_menu</code></td><td>UIA patterns</td></tr>
+      <tr><td>Raw input</td><td><code>mouse_click</code>, <code>drag</code>, <code>scroll</code>, <code>type_text</code>, <code>press_keys</code></td><td>SendInput via pyautogui / ctypes</td></tr>
+      <tr><td>System</td><td><code>run_powershell</code>, <code>launch_app</code>, <code>open_path</code> (Explorer), <code>clipboard_get/set</code></td><td>subprocess, os.startfile</td></tr>
+      <tr><td>Software</td><td><code>winget_search</code>, <code>winget_install</code>, <code>run_installer</code> (then drive the wizard via UIA)</td><td>winget CLI + UIA</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <span class="eyebrow">Setup</span>
+  <h2>What to install</h2>
+  <p>Checked on this PC on 17 Nov 2026. Most of the base is already here; the Python packages all install with one command.</p>
+
+  <h3>Software on Windows</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>Software</th><th>Why Janus needs it</th><th>On this PC</th></tr></thead>
+    <tbody>
+      <tr><td>Python 3.12</td><td>Runs Janus</td><td><span class="pill ok">3.12.10</span></td></tr>
+      <tr><td>Claude Code</td><td>The sessions that connect to Janus</td><td><span class="pill ok">2.1.326</span></td></tr>
+      <tr><td>winget</td><td>How Claude installs software for you</td><td><span class="pill ok">1.29</span></td></tr>
+      <tr><td>Git</td><td>Version control for the project</td><td><span class="pill warn">2.35, old</span> upgrade recommended</td></tr>
+      <tr><td>Graphics driver (OpenGL 3.3+)</td><td>Draws the glowing cube</td><td><span class="pill ok">RTX 3060</span></td></tr>
+      <tr><td><code>uv</code></td><td>Fast Python package and virtual-env manager</td><td><span class="pill need">install</span></td></tr>
+      <tr><td>Accessibility Insights for Windows</td><td>Dev tool: shows the UI tree of any app, so we can see what Claude will see</td><td><span class="pill need">install</span> dev only</td></tr>
+      <tr><td>Visual C++ Redistributable 2015+</td><td>Required by PySide6 (Qt)</td><td><span class="pill warn">probably present</span> installed if missing</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Python packages</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>Package</th><th>Job</th></tr></thead>
+    <tbody>
+      <tr><td><code>mcp[cli]</code></td><td>Official MCP SDK (FastMCP). Exposes Janus's tools to Claude over localhost HTTP.</td></tr>
+      <tr><td><code>pyside6</code></td><td>Qt for the always-on-top cube window, tray icon, permission card</td></tr>
+      <tr><td><code>PyOpenGL</code></td><td>Runs the cube's glow and lightning shader inside the Qt window</td></tr>
+      <tr><td><code>pywinauto</code></td><td>Windows UI Automation: read buttons, fields and menus by name, and click or type into them</td></tr>
+      <tr><td><code>pywin32</code></td><td>Win32 APIs: window handles, focus, the F10 global hotkey, clipboard</td></tr>
+      <tr><td><code>mss</code></td><td>Fast screenshots of any monitor</td></tr>
+      <tr><td><code>pillow</code></td><td>Shrinks and encodes screenshots before they go to Claude</td></tr>
+      <tr><td><code>pyautogui</code></td><td>Mouse and keyboard input, plus the corner failsafe</td></tr>
+      <tr><td><code>psutil</code></td><td>Lists and stops processes, detects installers still running</td></tr>
+      <tr><td><code>pyinstaller</code> <span class="muted">dev</span></td><td>Packs everything into one <code>janus.exe</code></td></tr>
+      <tr><td><code>pytest</code>, <code>ruff</code> <span class="muted">dev</span></td><td>Tests and linting</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Install commands</h3>
+<pre># Windows software
+winget install --id astral-sh.uv -e
+winget install --id Git.Git -e
+winget install --id Microsoft.AccessibilityInsights -e
+winget install --id Microsoft.VCRedist.2015+.x64 -e
+
+# Python project
+cd "D:\AI Projects\janus"
+uv init --python 3.12
+uv add "mcp[cli]" pyside6 PyOpenGL pywinauto pywin32 mss pillow pyautogui psutil
+uv add --dev pyinstaller pytest ruff
+
+# Connect Claude Code (after Janus is running)
+claude mcp add --scope user --transport http janus http://127.0.0.1:7878/mcp</pre>
+  <p class="muted">Nothing else is needed: no browser drivers, no Node packages, no admin rights for Janus itself.</p>
+</section>
+
+<section>
+  <span class="eyebrow">Example</span>
+  <h2>"Set up a React Native environment"</h2>
+  <ul>
+    <li>CLI first: <code>winget install</code> Node LTS, Git, Temurin JDK 17, Android Studio.</li>
+    <li>Janus: open Android Studio, click through the first-run wizard, open SDK Manager, tick Android SDK Platform 34 and an emulator image, accept licenses.</li>
+    <li>Janus: open System Properties → Environment Variables, add <code>ANDROID_HOME</code> and platform-tools to Path (or do it in PowerShell and verify in the dialog).</li>
+    <li>CLI: <code>npx react-native doctor</code>, then launch the emulator and confirm it boots via a screenshot.</li>
+    <li>UAC prompts appear along the way. The cube shows "waiting for you" and Claude waits until you approve.</li>
+  </ul>
+</section>
+
+<section>
+  <span class="eyebrow">From your harness notes</span>
+  <h2>Add-on modules</h2>
+  <p>Merged from an earlier "Windows Control Harness" note. That note is the same idea as Janus, so its core stack (pywinauto, pywin32, mss, pyautogui fallback) is already in the plan above. These are the extras it adds, built after the core works.</p>
+  <div class="grid2">
+    <div>
+      <h3>CorelDRAW module</h3>
+      <p>Drives CorelDRAW through its COM automation API (<code>CorelDRAW.Application</code>) for design work. Faster and more exact than clicking its UI: open files, edit shapes and text, export.</p>
+      <p class="muted">Needs: CorelDRAW installed, <code>pywin32</code> (already listed).</p>
+    </div>
+    <div>
+      <h3>Meeting voice module</h3>
+      <p>Lets Claude join a Google Meet and talk. It runs as its own real-time loop, outside Claude Code turns. MCP tools only start it, stop it and steer it. Target delay about 1 to 2 seconds.</p>
+      <p class="muted">Pipeline: meeting audio (WASAPI loopback) → streaming speech-to-text → Claude API, streaming → text-to-speech → VB-Cable virtual mic. Optional avatar via a virtual camera.</p>
+      <p class="muted">Needs: VB-Cable, an STT and a TTS service (or local models), <code>anthropic</code>, <code>pyaudiowpatch</code>, <code>pyvirtualcam</code> for the avatar.</p>
+    </div>
+  </div>
+  <ul>
+    <li>The voice bot always says it is an AI to the other people in the meeting.</li>
+    <li>Out of scope: faking human typing or activity to fool screen-monitoring tools (for example on freelance platforms). Janus won't include features for that.</li>
+  </ul>
+</section>
+
+<section>
+  <span class="eyebrow">Guardrails</span>
+  <h2>Safety by default</h2>
+  <ul>
+    <li>Binds to <code>127.0.0.1</code> only, with a random token stored in your user profile. Nothing on your network can connect.</li>
+    <li>Runs as your normal user, never elevated. Admin work goes through UAC, which you approve.</li>
+    <li>Every action is written to a log with a before-screenshot, so you can replay what happened.</li>
+    <li>Configurable blocklist of windows Claude must never touch (password managers, banking sites, Windows Security).</li>
+    <li>Claude Code's own MCP tool permission prompts still apply on top of Janus's gate.</li>
+  </ul>
+</section>
+
+<section>
+  <span class="eyebrow">Build order</span>
+  <h2>Phases</h2>
+  <ol class="phases">
+    <li><div><h3>Skeleton</h3><p class="muted">FastMCP server on localhost with <code>janus_status</code>, tray icon, config file, logging. Registered in Claude Code and callable.</p></div></li>
+    <li><div><h3>Cube and kill switch</h3><p class="muted">PySide6 overlay with the four states, drag and remember position, F10 global hotkey wired to cancel and revoke.</p></div></li>
+    <li><div><h3>Permission gate</h3><p class="muted">Allow once / session / deny card, single-driver lock, session tracking.</p></div></li>
+    <li><div><h3>Perception</h3><p class="muted">Screenshots (downscaled for tokens), window list, UIA tree as compact text, element search.</p></div></li>
+    <li><div><h3>Actions</h3><p class="muted">Element actions, raw input, PowerShell, launch apps. Every action cancellable mid-flight.</p></div></li>
+    <li><div><h3>Installers</h3><p class="muted">winget tools, installer-wizard driving, "waiting for UAC" detection.</p></div></li>
+    <li><div><h3>Ship</h3><p class="muted">PyInstaller single exe that you start manually (no auto-start), a skill file that teaches Claude how to use Janus well.</p></div></li>
+  </ol>
+</section>
+
+<section>
+  <span class="eyebrow">Repository</span>
+  <h2>Project layout</h2>
+<pre>janus/
+  pyproject.toml          # uv project; packages listed under "What to install"
+  janus/
+    __main__.py           # starts server + overlay + hotkey threads
+    server.py             # MCP tool definitions
+    gate.py               # sessions, permission card, single-driver lock
+    killswitch.py         # RegisterHotKey F10, cancel + release input
+    overlay/cube.py       # PySide6 + OpenGL cube, states
+    engine/see.py         # screenshots, UIA tree
+    engine/act.py         # clicks, typing, element actions
+    engine/system.py      # powershell, winget, launch
+    audit.py              # action log + screenshots
+  skill/SKILL.md          # how Claude should drive Janus</pre>
+</section>
+
+<section>
+  <span class="eyebrow">Your call</span>
+  <h2>Decisions</h2>
+  <ul>
+    <li>Approvals: follow Claude's auto mode; ask only when it's off. Windows prompts are yours (decided).</li>
+    <li>Startup: manual only (decided).</li>
+    <li>Project location: <code>D:\AI Projects\janus</code> (decided).</li>
+  </ul>
+</section>
+
+</div>
+
+<script>
+const scene=document.getElementById('scene'),cap=document.getElementById('cap');
+const caps={idle:'Running, nobody connected. Slow spin, calm energy.',ask:'A session wants control. Amber, waiting for your click.',active:'Claude is acting. Energy surges, lightning inside.',stop:'F10 pressed. All sessions cut off.'};
+document.querySelectorAll('.states button').forEach(b=>b.addEventListener('click',()=>{
+  scene.dataset.s=b.dataset.s;cap.textContent=caps[b.dataset.s];
+  document.querySelectorAll('.states button').forEach(x=>x.setAttribute('aria-pressed',x===b));
+}));
+
+/* ---------- WebGL energy cube ---------- */
+const VS=`attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`;
+const FS=`
+precision highp float;
+uniform vec2 uRes;uniform float uTime,uRot,uInt,uBolt,uBoltT;uniform vec3 uCol;
+
+mat3 rY(float a){float c=cos(a),s=sin(a);return mat3(c,0.,-s,0.,1.,0.,s,0.,c);}
+mat3 rX(float a){float c=cos(a),s=sin(a);return mat3(1.,0.,0.,0.,c,s,0.,-s,c);}
+mat3 rZ(float a){float c=cos(a),s=sin(a);return mat3(c,s,0.,-s,c,0.,0.,0.,1.);}
+float h1(float n){return fract(sin(n)*43758.5453);}
+float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float nz(vec3 x){vec3 p=floor(x),f=fract(x);f=f*f*(3.-2.*f);float n=p.x+p.y*57.+113.*p.z;
+  return mix(mix(mix(h1(n),h1(n+1.),f.x),mix(h1(n+57.),h1(n+58.),f.x),f.y),
+             mix(mix(h1(n+113.),h1(n+114.),f.x),mix(h1(n+170.),h1(n+171.),f.x),f.y),f.z);}
+float fbm(vec3 p){float v=0.,a=.5;for(int i=0;i<3;i++){v+=a*nz(p);p=p*2.03+1.7;a*=.5;}return v;}
+
+/* water-caustic veins: the rippling light pattern seen inside the cube */
+float caustic(vec2 uv,float t){
+  vec2 p=uv*6.2831-250.,i=p;float c=1.,k=.005;
+  for(int n=0;n<4;n++){float tt=t*(1.-(3.5/float(n+1)));
+    i=p+vec2(cos(tt-i.x)+sin(tt+i.y),sin(tt-i.y)+cos(tt+i.x));
+    c+=1./length(vec2(p.x/(sin(i.x+tt)/k),p.y/(cos(i.y+tt)/k)));}
+  c/=4.;c=1.17-pow(c,1.4);return pow(abs(c),8.);
+}
+
+/* 3D lightning: jittered segments from the core outwards, re-rolled ~14x a second */
+float bolts(vec3 p){
+  float d=0.;
+  for(int i=0;i<4;i++){
+    float s=floor(uBoltT)*7.13+float(i)*17.31;
+    if(h1(s*1.31)>.7)continue;
+    vec3 dir=normalize(vec3(h1(s),h1(s+1.),h1(s+2.))-.5+1e-3);
+    float L=.55+.45*h1(s+3.);
+    vec3 q=p+(vec3(nz(p*6.+s),nz(p*6.+s+5.),nz(p*6.+s+9.))-.5)*.32;
+    q+=(vec3(nz(p*17.+s),nz(p*17.+s+3.),nz(p*17.+s+7.))-.5)*.08;
+    float t=clamp(dot(q,dir),0.,L);
+    float r=length(q-dir*t);
+    d+=.0022/(r*r+.0004)*(1.-.75*t/L)*(.6+.4*h1(s+4.));
+  }
+  return d;
+}
+
+void main(){
+  vec2 uv=(gl_FragCoord.xy-.5*uRes)/uRes.y;
+  /* starfield */
+  vec2 g=floor(gl_FragCoord.xy/2.);
+  vec3 col=vec3(.004,.008,.016)+vec3(.7,.8,1.)*step(.996,h2(g))*h2(g+3.)*.7;
+
+  /* camera; rotate the ray instead of the cube */
+  vec3 ro=vec3(0.,0.,8.),rd=normalize(vec3(uv,-1.75));
+  mat3 Ri=rY(-uRot)*rX(.52)*rZ(-.2);
+  ro=Ri*ro;rd=Ri*rd;
+  vec3 rdS=rd+1e-5;
+
+  /* soft outer glow from the closest approach to the core */
+  float tc=max(-dot(ro,rd),0.);float dc=length(ro+rd*tc);
+  col+=uCol*uInt*(.55*exp(-max(dc-.9,0.)*2.6)+.12*exp(-dc*.6));
+
+  /* ray vs box [-1,1]^3 */
+  vec3 m=1./rdS,n=m*ro,k=abs(m),t1=-n-k,t2=-n+k;
+  float tN=max(max(t1.x,t1.y),t1.z),tF=min(min(t2.x,t2.y),t2.z);
+  if(tN<tF&&tF>0.){
+    vec3 pe=ro+rd*tN,ap=abs(pe);
+    vec3 a=1.-ap;
+    float e1=min(min(a.x,a.y),a.z),e3=max(max(a.x,a.y),a.z),e2=a.x+a.y+a.z-e1-e3;
+    vec3 nr=sign(pe)*step(ap.yzx,ap)*step(ap.zxy,ap);
+    float fres=pow(1.-abs(dot(nr,rd)),3.);
+
+    const int STEPS=30;
+    float dt=(tF-tN)/float(STEPS),T=1.,tm=uTime;
+    vec3 acc=vec3(0.);
+    float j=h2(gl_FragCoord.xy+fract(tm));
+    for(int i=0;i<STEPS;i++){
+      vec3 p=ro+rd*(tN+(float(i)+j)*dt);
+      float r=length(p);
+      vec3 w=p*1.25+vec3(0.,tm*.12,tm*.05);
+      float f=fbm(w+fbm(w*1.4-tm*.08)*1.3);
+      float c=caustic(p.xy*.32+.5+p.z*.18+f*.25,tm*.55)+caustic(p.zx*.32+.5-p.y*.18+f*.25,tm*.47);
+      float dens=(c*1.5+pow(f,4.)*.9)*uInt;
+      float core=.07/(r*r+.02)*uInt;
+      vec3 hot=mix(uCol,vec3(1.),.75);
+      vec3 em=mix(uCol*1.2,hot,clamp(c*.7,0.,1.))*dens+hot*core;
+      if(uBolt>.01)em+=mix(uCol,vec3(1.),.85)*bolts(p)*uBolt;
+      acc+=em*T*dt;
+      T*=exp(-dens*dt*.18);
+    }
+    col=col*.25+acc*1.15;
+    col+=mix(uCol,vec3(1.),.55)*exp(-e2*40.)*(.35+.55*uInt);   /* glowing edges */
+    col+=vec3(.75,.88,1.)*fres*.22;                            /* glass sheen */
+    col+=uCol*.04;
+  }
+  col=1.-exp(-col*1.5);   /* filmic-ish tonemap so the core blooms instead of clipping */
+  gl_FragColor=vec4(col,1.);
+}`;
+
+(function(){
+  const cv=document.getElementById('gl');
+  const gl=cv.getContext('webgl',{antialias:false,premultipliedAlpha:false});
+  if(!gl){document.getElementById('nogl').hidden=false;return}
+  const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);
+    if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(o));return o};
+  const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));
+  gl.linkProgram(pr);
+  if(!gl.getProgramParameter(pr,gl.LINK_STATUS)){console.error(gl.getProgramInfoLog(pr));document.getElementById('nogl').hidden=false;return}
+  gl.useProgram(pr);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+  const al=gl.getAttribLocation(pr,'a');gl.enableVertexAttribArray(al);gl.vertexAttribPointer(al,2,gl.FLOAT,false,0,0);
+  const U={};['uRes','uTime','uRot','uInt','uBolt','uBoltT','uCol'].forEach(n=>U[n]=gl.getUniformLocation(pr,n));
+
+  /* per-state targets: colour, spin speed, energy, lightning, swirl speed */
+  const S={
+    idle:  {c:[.25,.62,1.0], spin:.25,int:.55,bolt:0,flow:.5},
+    ask:   {c:[1.0,.62,.18], spin:.45,int:.75,bolt:0,flow:.8},
+    active:{c:[.22,.66,1.0], spin:.9, int:1.05,bolt:1,flow:1.6},
+    stop:  {c:[1.0,.2,.25],  spin:0,  int:.3, bolt:0,flow:.1}
+  };
+  const cur={c:[...S.active.c],spin:S.active.spin,int:S.active.int,bolt:1,flow:S.active.flow};
+  const calm=matchMedia('(prefers-reduced-motion: reduce)');
+  let rot=.7,tm=3,last=performance.now();
+
+  function size(){const d=Math.min(window.devicePixelRatio||1,1.5),w=Math.round(cv.clientWidth*d),h=Math.round(cv.clientHeight*d);
+    if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}gl.viewport(0,0,w,h)}
+  function frame(now){
+    requestAnimationFrame(frame);
+    const dt=Math.min((now-last)/1000,.1);last=now;
+    const tgt=S[scene.dataset.s]||S.idle,e=1-Math.exp(-dt*4);
+    for(let i=0;i<3;i++)cur.c[i]+=(tgt.c[i]-cur.c[i])*e;
+    ['spin','int','bolt','flow'].forEach(k=>cur[k]+=(tgt[k]-cur[k])*e);
+    if(!calm.matches){rot+=dt*cur.spin;tm+=dt*cur.flow}
+    /* the core breathes; faster while active */
+    const breathe=1+.08*Math.sin(now/1000*(1.5+cur.bolt*4));
+    size();
+    gl.uniform2f(U.uRes,cv.width,cv.height);gl.uniform1f(U.uTime,tm);gl.uniform1f(U.uRot,rot);
+    gl.uniform1f(U.uInt,cur.int*breathe);gl.uniform1f(U.uBolt,calm.matches?0:cur.bolt);gl.uniform1f(U.uBoltT,now/1000*14);
+    gl.uniform3fv(U.uCol,cur.c);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+
+</body>
+</html>
