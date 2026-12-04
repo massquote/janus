@@ -208,7 +208,7 @@ def test_media_player_video_uses_live_captions(make):
     assert text.startswith("# Watched: Media Player\n")
     assert "Windows Live Captions" in text and "Video.UI.exe" in text
     assert told(w)[-1] == "Watched: Media Player"
-    assert "12 words" in w.hub.notify.calls[-1][1] and "Ask Claude" in w.hub.notify.calls[-1][1]
+    assert "12 words" in w.hub.notify.calls[-1][1] and "Ask your AI assistant" in w.hub.notify.calls[-1][1]
 
 
 def test_users_own_live_captions_text_from_before_is_not_saved(make):

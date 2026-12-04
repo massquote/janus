@@ -1,4 +1,8 @@
-"""Settings. Everything binds to localhost; nothing is reachable from the network."""
+"""Settings. Everything binds to localhost; nothing is reachable from the network.
+
+Remote access (off by default, see remote.py) also binds only to 127.0.0.1: an SSH reverse tunnel
+that Janus starts itself carries the main PC's requests to a second local port.
+"""
 
 import os
 from pathlib import Path
@@ -11,6 +15,9 @@ DATA_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Janus"
 LOG_DIR = DATA_DIR / "logs"
 
 TOKEN_FILE = DATA_DIR / "token"  # shared secret between the hook and the server
+# Bearer token the main PC sends when it controls this PC through the tunnel (remote access).
+# Separate from TOKEN: that one never leaves this PC.
+REMOTE_TOKEN_FILE = DATA_DIR / "remote_token"
 
 # Global hotkey that cuts every session off.
 KILL_KEY = "F10"
@@ -66,6 +73,27 @@ DEFAULTS = {
     # After "Not now" (or no answer, or Take back control) that session's input is refused for
     # this long without another card.
     "takeover_decline_cooldown_seconds": 60,
+    # ---- Remote access: control this PC from Claude Code on another PC (README "Remote PC") ----
+    # Switched on and off from the cube menu (Remote access ▸). Janus reads these once at start-up
+    # and after that only the menu changes them, so a remote session can't widen its own access
+    # by editing this file.
+    "remote_access": False,
+    # Unattended: while remote access is on, an authenticated remote session gets the keyboard and
+    # mouse without the "Continue" card on this screen (nobody is here to click it); the user
+    # approves on the main PC instead. Only used for remote requests, never for local sessions.
+    "remote_unattended": True,
+    # The relay droplet the tunnel goes to, the restricted user there (its shell is nologin, so
+    # only ssh -N), its SSH port.
+    "remote_host": "159.65.130.184",
+    "remote_user": "tunnel",
+    "remote_ssh_port": 22,
+    # Port on the droplet (its localhost only) that forwards to this PC.
+    "remote_port": 7879,
+    # Port on this PC (127.0.0.1 only) the tunnel delivers to: only /mcp, only with the remote
+    # token. Kept apart from 7878 so the tunnel can't reach /gate or the Chrome extension routes.
+    "remote_listen_port": 7880,
+    # Private key for the tunnel; empty = %USERPROFILE%\.ssh\janus_tunnel.
+    "remote_ssh_key": "",
 }
 
 
@@ -118,6 +146,34 @@ def takeover_decline_cooldown() -> float:
 def chrome_profile() -> str:
     """The Chrome profile every page opens in (the "chrome_profile" setting)."""
     return settings()["chrome_profile"].strip()
+
+
+def save_settings(**values) -> None:
+    """Write some settings into config.json, keeping everything else in it (menu toggles)."""
+    import json
+
+    try:
+        data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            data = {}
+    except (OSError, ValueError):
+        data = {}
+    data.update(values)
+    SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = SETTINGS_FILE.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, SETTINGS_FILE)
+
+
+def get_remote_token(renew: bool = False) -> str:
+    """Read the remote-access bearer token, creating it on first use (or a new one with renew)."""
+    import secrets
+
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    if renew or not REMOTE_TOKEN_FILE.exists() or not REMOTE_TOKEN_FILE.read_text(
+            encoding="utf-8").strip():
+        REMOTE_TOKEN_FILE.write_text(secrets.token_urlsafe(32), encoding="utf-8")
+    return REMOTE_TOKEN_FILE.read_text(encoding="utf-8").strip()
 
 
 def get_token() -> str:

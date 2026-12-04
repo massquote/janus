@@ -1,5 +1,5 @@
 """Janus's card beside the cube: permission (a session not in auto mode wants control), takeover
-(Claude wants your keyboard and mouse), guard, trade and "Claude needs you" (need_user)."""
+(an AI agent wants your keyboard and mouse), guard, trade and "your AI agent needs you" (need_user)."""
 
 import time
 
@@ -41,7 +41,7 @@ class PermissionCard(QWidget):
         self.setFixedWidth(WIDTH)
         self.setStyleSheet(STYLE)
 
-        self.title = QLabel("Claude wants to use Janus", objectName="title")
+        self.title = QLabel("An AI agent wants to use Janus", objectName="title")
         self.who = QLabel(wordWrap=True)
         self.detail = QLabel(wordWrap=True, objectName="detail")
         self.detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -95,12 +95,12 @@ class PermissionCard(QWidget):
         self.title.setStyleSheet("")
         self.detail.setStyleSheet("")
         if req.kind == "help":
-            self.title.setText("Halted: Claude needs you")
+            self.title.setText("Halted: your AI agent needs you")
             self.title.setStyleSheet(f"color:{VIOLET};")
             where = f" in <b>{req.tool}</b>" if req.tool else ""
-            self.who.setText(f"Claude is stuck{where} and is waiting for you."
+            self.who.setText(f"The AI agent is stuck{where} and is waiting for you."
                              "<br><span style='color:#8597ad'>Do this, then click Done. "
-                             "Claude carries on by itself.</span>")
+                             "It carries on by itself.</span>")
             self.detail.setText(req.detail[:900])
             self.detail.setStyleSheet("color:#f0e6ff; font-family:'Segoe UI'; font-size:10.5pt;")
             self.once_btn.setText(req.labels[0])
@@ -108,10 +108,10 @@ class PermissionCard(QWidget):
             self.once_btn.setStyleSheet(
                 f"background:{VIOLET};color:#0d0716;border-color:{VIOLET};font-weight:600;")
         elif req.kind == "takeover":
-            self.title.setText("Claude wants to use your keyboard and mouse")
+            self.title.setText("An AI agent wants to use your keyboard and mouse")
             short = f" <span style='color:#8597ad'>(session {req.session[:8]})</span>" if req.session else ""
             self.who.setText(
-                f"Claude in <b>{_esc(req.project) or 'an unknown folder'}</b>{short} wants to take over "
+                f"The AI agent in <b>{_esc(req.project) or 'an unknown folder'}</b>{short} wants to take over "
                 f"your keyboard and mouse, starting with <b>{_esc(req.tool)}</b>."
                 "<br><span style='color:#8597ad'>Take your hands off the keyboard and mouse, then "
                 "click Continue. Get them back any time: F10, or right-click the cube → "
@@ -129,7 +129,7 @@ class PermissionCard(QWidget):
                 "background:#5fd4ff;color:#071018;border-color:#5fd4ff;font-weight:600;")
         elif req.kind == "trade":
             self.title.setText(req.tool)  # e.g. "Trade plan: SELL GBPUSD"
-            self.who.setText("<span style='color:#8597ad'>Claude proposes this. Nothing is sent unless you "
+            self.who.setText("<span style='color:#8597ad'>The AI agent proposes this. Nothing is sent unless you "
                              "click the button. The MT4 EA still checks its limits.</span>")
             self.detail.setText(req.detail[:900])
             self.once_btn.setText(req.labels[0] if req.labels else "Yes")
@@ -146,12 +146,12 @@ class PermissionCard(QWidget):
             self.detail.setText(req.detail[:400])
             self.session_btn.setText("Allow 2 minutes")
         else:
-            self.title.setText("Claude wants to use Janus")
+            self.title.setText("An AI agent wants to use Janus")
             self.session_btn.setText("Allow this session")
             mode = {"default": "normal", "acceptEdits": "accept edits", "plan": "plan"}.get(req.mode, req.mode)
             self.who.setText(
                 f"Session in <b>{req.project or 'unknown folder'}</b> wants to run "
-                f"<b>{req.tool}</b>.<br><span style='color:#8597ad'>Claude mode: {mode} "
+                f"<b>{req.tool}</b>.<br><span style='color:#8597ad'>Agent mode: {mode} "
                 f"(not auto, so Janus asks)</span>"
             )
             detail = req.detail if req.detail not in ("", "{}") else "no arguments"
@@ -170,9 +170,9 @@ class PermissionCard(QWidget):
         n = len(self.hub.pending)
         more = f" · {n - 1} more waiting" if n > 1 else ""
         if self.req.kind == "help":
-            self.countdown.setText(f"Claude waits {left // 60}:{left % 60:02d} more · F10 stops Claude{more}")
+            self.countdown.setText(f"The agent waits {left // 60}:{left % 60:02d} more · F10 stops the agent{more}")
         elif self.req.kind == "takeover":
-            self.countdown.setText(f"Counts as Not now in {left} s · F10 stops Claude{more}")
+            self.countdown.setText(f"Counts as Not now in {left} s · F10 stops the agent{more}")
         else:
             self.countdown.setText(f"Denies automatically in {left} s · F10 denies everything{more}")
 

@@ -24,7 +24,7 @@ cut you off.
 Before your **first** input call (`type_text`, `press_keys`, `mouse_click`, `mouse_drag`, `scroll`,
 `click_element`, `set_text`, `element_action`, `focus_window`, `window_action`, `launch_app`,
 `open_path`, `run_installer`, `run_powershell`, `mt4_setup`) Janus shows the user a card:
-**"Claude wants to use your keyboard and mouse"**, **Continue** / **Not now**. Your call waits (up
+**"An AI agent wants to use your keyboard and mouse"**, **Continue** / **Not now**. Your call waits (up
 to 110 s). It happens in every mode, auto included, and no parameter skips it. Look-only tools
 (`screenshot`, `find_elements`, `get_ui_tree`, `read_text`, `list_windows`, `wizard_view`, ...) and
 `need_user` never ask.
@@ -132,6 +132,14 @@ Confirm with the user before: closing windows that may hold unsaved work, uninst
 anything, changing system settings (network, security, accounts, power, updates), deleting
 files, or anything you can't undo. Don't enter passwords, payment or personal details unless
 the user gave them for this task.
+
+## Remote PC (`mcp__janus-remote__*`)
+
+Same tools, on the user's second PC through an SSH tunnel; usually nobody is at it. Its takeover is
+pre-approved there (unattended mode), so first ask the user on the MAIN PC with the local
+`mcp__janus__need_user` and proceed only on `done`. `need_user` on janus-remote shows on the remote
+screen. A locked or sleeping remote PC can't be automated; its UAC prompts can't be clicked.
+Details: `AI_GUIDE.md` (Remote PC).
 
 ## Privacy
 

@@ -166,7 +166,7 @@
     turnOff = weTurnedOn; // captions go off again after the last words are sent
     weTurnedOn = false;
     if (!stopping) captionsOffIfWeTurnedThemOn();
-    toast("Janus meeting notes: stopped. Ask Claude for the meeting notes.");
+    toast("Janus meeting notes: stopped. Ask your AI assistant for the meeting notes.");
   }
 
   function captionsOffIfWeTurnedThemOn() {

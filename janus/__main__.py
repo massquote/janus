@@ -56,16 +56,23 @@ def main() -> None:
     from .watch import WatchWithMe
 
     hub.watch = WatchWithMe(hub)
+    from .remote import RemoteAccess
+
+    hub.remote = RemoteAccess(hub)  # off unless switched on in the menu (README, Remote PC)
+    app.aboutToQuit.connect(hub.remote.shutdown)
     server.attach(hub)
     threading.Thread(target=server.run, name="janus-mcp", daemon=True).start()
     killswitch.start(hub)
 
     cube = CubeWindow(hub)
     card = PermissionCard(hub, cube)  # noqa: F841  (kept alive for the app's lifetime)
+    from .overlay.banner import RemoteBanner
+
+    banner = RemoteBanner(hub)  # noqa: F841  ("Janus Remote is controlling this PC")
     tray = Tray(hub, cube)
     tray.show()
     cube.show()
-    log.info("Janus ready. Press F10 anywhere to cut Claude off.")
+    log.info("Janus ready. Press F10 anywhere to cut the AI agent off.")
     sys.exit(app.exec())
 
 

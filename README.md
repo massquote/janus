@@ -65,7 +65,7 @@ hook calls), in every Claude mode including auto, and no tool or parameter can s
 
 | What happens | Result |
 |---|---|
-| A session's first input call | The card **"Claude wants to use your keyboard and mouse"** pops up on top of everything (with the same sound and tray notification as `need_user`; the cube turns amber): the session's folder and short id, the tool, its target (window, element, point, program) and the window in front now. Buttons **Continue** / **Not now**. The call waits up to 110 s |
+| A session's first input call | The card **"An AI agent wants to use your keyboard and mouse"** pops up on top of everything (with the same sound and tray notification as `need_user`; the cube turns amber): the session's folder and short id, the tool, its target (window, element, point, program) and the window in front now. Buttons **Continue** / **Not now**. The call waits up to 110 s |
 | **Continue** | That session gets a lease: its input calls go through without asking. The cube shows Claude driving as usual, and its tooltip says who has your keyboard and mouse |
 | The lease ends | After `takeover_idle_seconds` (120 s) with no input from that session (a long call such as typing or an installer counts as input until it ends), on **F10**, or on cube right-click → **Take back control (… has your keyboard and mouse)**. Typing or a drag that is still running stops. The tray says "You have the keyboard and mouse back"; the next input call asks again |
 | **Not now**, or no answer in 110 s | The call fails with `TAKEOVER_DECLINED` (telling Claude to stop and ask you in chat, not retry). For `takeover_decline_cooldown_seconds` (60 s) that session's input is refused at once with no new card. Take back control does the same, so no card pops up right after it |
@@ -89,6 +89,190 @@ Tests: `tests/takeover_test.py` (22, no desktop input and no card on screen: a f
 and the real card widget is checked on Qt's offscreen platform). From WSL:
 `./.venv/Scripts/python.exe -m pytest tests/takeover_test.py`.
 
+## Remote PC: Janus Remote (control another Windows PC over an SSH tunnel)
+
+An AI agent on your **main PC** (set up below for Claude Code; any MCP client that can send a
+bearer token works) can use the full Janus toolset on a **second Windows PC** (yours,
+somewhere else; e.g. to study a VB6 app) without Tailscale or any open port. Both PCs reach out to
+one of your droplets over SSH; nothing listens on a public interface.
+
+```
+main PC (WSL)                               droplet                              remote PC
+AI client ─── remote_bridge.py ── ssh -L ──▶ localhost:7879 ◀── ssh -R ── Janus 127.0.0.1:7880
+             (MCP server "janus-remote")     (sshd, user "tunnel")    (started by Janus itself)
+```
+
+How it works on the remote PC (`janus/remote.py`):
+
+- **Off by default.** Cube/tray right-click → **Remote access ▸ Allow remote control of this PC**.
+  While it's on, Janus starts `C:\Windows\System32\OpenSSH\ssh.exe -N -R
+  localhost:7879:127.0.0.1:7880 tunnel@159.65.130.184` itself (no console window) with `BatchMode=yes`,
+  `ExitOnForwardFailure=yes`, `ServerAliveInterval=30`, `ServerAliveCountMax=3`,
+  `StrictHostKeyChecking=yes`, and restarts it when it drops (1 s, 2 s, 4 s … up to 60 s; back to
+  1 s after it stayed up a minute). The submenu shows the state: *connecting*, *connected*,
+  *reconnecting* or *error* with the reason (key refused, host key not trusted, port taken, …).
+  ssh.exe is tied to Janus (a job object), so it never outlives it.
+- **Its own port.** The tunnel ends on **127.0.0.1:7880** (`remote_listen_port`), not on 7878.
+  That port answers only `/mcp`, only with `Authorization: Bearer <remote token>` (checked with
+  `hmac.compare_digest`) and only while remote access is on (otherwise 403). `/gate` and the Chrome
+  extension routes can't be reached through the tunnel. Port 7878 is exactly as before, so local
+  AI agent sessions on that PC (and `wsl_bridge.py`) need no change.
+- **Remote token**: `%LOCALAPPDATA%\Janus\remote_token` (made on first start,
+  `secrets.token_urlsafe(32)`), separate from the hook's `token`, which never leaves the PC.
+  Remote access ▸ **Copy remote token** / **Show remote token file** / **New remote token**.
+- **No hook on the remote PC for these calls.** Requests with the token skip the hook's ticket;
+  approval happens on the main PC (the AI client's own permission prompt, in Claude Code the one
+  for `mcp__janus-remote__*` tools, and `need_user` on the main PC's Janus; see below). F10 and the one-driver rule still apply.
+- **Unattended mode** (Remote access ▸ **Unattended**, on by default once remote access is on):
+  remote sessions get the keyboard and mouse **without** the *Continue* card on the remote screen
+  (usually nobody is there to click it). It applies only to authenticated remote requests, never to
+  local sessions, and only while remote access is on. Switch it off when someone sits at the remote
+  PC: then the card asks there as usual (and times out with `TAKEOVER_DECLINED` if nobody answers).
+  The lease still ends after `takeover_idle_seconds` without input, on F10, or Take back control.
+- **Take back control stays taken back.** After someone at the remote PC uses cube → *Take back
+  control* on the remote session, its keyboard/mouse tools are refused (`TAKEOVER_DECLINED`, saying
+  control was taken back and must be re-enabled at that PC) with no time limit, in unattended mode
+  too. Look-only tools still work. It comes back only from that PC's menu: Remote access ▸
+  **Allow remote control again** (shown while taken back), or switching Unattended or Remote
+  access on again. `janus_status` reports `keyboard_mouse_taken_back`. Logged as
+  `remote_taken_back` / `remote_allowed_again`.
+- **Trading is local only.** `trade_propose`, `trade_close` and `mt4_setup` are refused for remote
+  callers with `LOCAL_ONLY` ("only available on the local PC"), whatever the mode; logged as
+  `remote_refused`.
+- **Visible:** while a remote client is acting (a call in the last minute, or it holds the
+  keyboard and mouse) a banner across the top of the remote screen says *"Janus Remote is
+  controlling this PC — press F10 to stop"* (click-through, left out of screenshots).
+- **F10** on the remote PC stops everything as usual **and drops the tunnel** until Resume.
+- **Audit:** every remote call is in `actions.log` with `"remote": true`; also `remote_access`,
+  `remote_unattended`, `remote_tunnel` (connected / dropped / stopped), `remote_refused` (bad token,
+  or a trading tool),
+  `takeover_granted` with `"via": "unattended"`.
+- `janus_status` through the tunnel answers `"connection": "remote"` with a note for the AI agent.
+
+Settings (`%LOCALAPPDATA%\Janus\config.json`; Remote access ▸ *Edit settings*). `remote_access`
+and `remote_unattended` are read once at start-up and afterwards changed only from the menu (so a
+remote session can't widen its own access by editing the file); the connection settings are read
+each time the tunnel starts:
+
+```json
+{
+  "remote_access": false,
+  "remote_unattended": true,
+  "remote_host": "159.65.130.184",
+  "remote_user": "tunnel",
+  "remote_ssh_port": 22,
+  "remote_port": 7879,
+  "remote_listen_port": 7880,
+  "remote_ssh_key": ""
+}
+```
+
+`remote_port` is the port on the droplet's localhost; `remote_ssh_key` empty =
+`%USERPROFILE%\.ssh\janus_tunnel`. Changing `remote_listen_port` needs a Janus restart.
+
+The droplet side is port **7879**. On the remote PC the tunnel delivers to **127.0.0.1:7880**, not
+7878: keeping the tunnel's end on its own port is what lets Janus tell remote requests from local
+ones and keep `/gate` and the Chrome extension routes out of the tunnel's reach.
+
+### 1. Droplet (relay: 159.65.130.184, user `tunnel`)
+
+Already set up: user `tunnel` with a `nologin` shell (so always `ssh -N`; there is no shell), and
+the main PC's key `~/.ssh/janus_tunnel` authorized for `-L 7879:localhost:7879` only. The remote
+PC's key is added by the droplet admin as:
+
+```
+restrict,port-forwarding,permitlisten="localhost:7879" ssh-ed25519 AAAA...remote-pc-key... janus-remote-pc
+```
+
+It may only *listen* on the droplet's localhost:7879 (with `GatewayPorts no`, the sshd default, the
+forward is never reachable from the internet). No firewall change is needed (only SSH, port 22).
+
+### 2. Remote PC: key, host key, switch on
+
+In PowerShell (the OpenSSH Client is built into Windows 10/11; if `ssh` is missing: Settings →
+System → Optional features → OpenSSH Client):
+
+```powershell
+# press Enter twice at the passphrase question: no passphrase (Janus runs ssh in BatchMode)
+ssh-keygen -t ed25519 -f "$env:USERPROFILE\.ssh\janus_tunnel" -C janus-remote-pc
+Get-Content "$env:USERPROFILE\.ssh\janus_tunnel.pub"   # send this ONE line to the droplet admin
+```
+
+Once the key is on the droplet, accept the droplet's host key once (answer `yes`; if you can,
+compare the fingerprint with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the droplet).
+It prints nothing and keeps running when it works; press Ctrl+C:
+
+```powershell
+ssh -i "$env:USERPROFILE\.ssh\janus_tunnel" -N -R localhost:7879:127.0.0.1:7880 tunnel@159.65.130.184
+```
+
+Then install and start Janus as usual (see Setup) and switch on Remote access ▸ **Allow remote
+control of this PC**. The submenu should say *Tunnel: connected*. Remote access ▸ **Copy remote
+token** and get it to the main PC privately (a password manager, or type it; don't email or chat
+it). The defaults already point at 159.65.130.184 / `tunnel` / `%USERPROFILE%\.ssh\janus_tunnel`;
+change them in Remote access ▸ Edit settings only if they differ.
+
+### 3. Main PC (WSL): token, register `janus-remote`
+
+The key `~/.ssh/janus_tunnel` already exists and is authorized. Accept the droplet's host key once
+(it prints nothing and keeps running when it works; Ctrl+C), save the token, register the server:
+
+```bash
+ssh -i ~/.ssh/janus_tunnel -o IdentitiesOnly=yes -N -L 127.0.0.1:7879:localhost:7879 tunnel@159.65.130.184
+
+install -d -m 700 ~/.config/janus
+( umask 077; read -rsp "Remote token: " t && printf '%s\n' "$t" > ~/.config/janus/remote_token )
+
+claude mcp add --scope user janus-remote -- python3 "/mnt/d/AI Projects/janus/remote_bridge.py"
+claude mcp get janus-remote                           # Connected once the remote PC's tunnel is up
+```
+
+`remote_bridge.py` (Linux python3, standard library only) reuses `wsl_bridge.py`'s relay, sends the
+bearer token, talks to `http://127.0.0.1:7879/mcp`, and starts `ssh -N -L
+127.0.0.1:7879:localhost:7879 tunnel@159.65.130.184` itself (`IdentitiesOnly=yes`, `BatchMode=yes`,
+`ExitOnForwardFailure=yes`, keepalives) when nothing listens there yet or the forward dropped; it
+stops its own forward when Claude Code closes it. Settings (add with `-e NAME=value` before `--`):
+`JANUS_REMOTE_HOST` (159.65.130.184), `JANUS_REMOTE_USER` (tunnel), `JANUS_REMOTE_SSH_PORT` (22),
+`JANUS_REMOTE_KEY` (`~/.ssh/janus_tunnel`), `JANUS_REMOTE_PORT` (droplet, 7879),
+`JANUS_REMOTE_LOCAL_PORT` (7879), `JANUS_REMOTE_TOKEN_FILE` (`~/.config/janus/remote_token`).
+The remote tools appear as `mcp__janus-remote__*` next to the local `mcp__janus__*`.
+
+**Approving on the main PC.** The local permission hook only matches `mcp__janus__*`, so remote
+calls are approved by Claude Code itself: outside auto mode it asks in the terminal before each
+`mcp__janus-remote__*` call (allow them per tool as you see fit). With unattended mode on, ask
+the agent to call the **local** `need_user` ("I'm about to drive the remote PC's VB6 app for 5
+minutes") before it takes over the remote keyboard and mouse.
+
+### Practical requirements on the remote PC
+
+- **Logged in, unlocked and awake.** UI Automation, screenshots and input don't work on a locked
+  desktop, the sign-in screen or while asleep. Set: Settings → System → Power → *Sleep* = Never
+  (`powercfg /change standby-timeout-ac 0`); Settings → Accounts → Sign-in options → *If you've
+  been away* = Never, Dynamic lock off; no screen saver with "On resume, display logon screen".
+  Turning the display off is fine. Windows Update restarts end the session: set active hours, and
+  automatic sign-in after a restart if you need it (a security trade-off: anyone at the PC gets in).
+- **Don't leave an RDP session disconnected** on it: a disconnected RDP session is locked. Use
+  the console session (or return it with `tscon %sessionname% /dest:console` as admin).
+- **Physical security:** an unlocked unattended PC is open to anyone in the room; the banner and
+  F10 are the only safeguards there.
+- **UAC prompts can't be automated.** They appear on the secure desktop, which no program (Janus
+  included) can see or click. Janus won't change UAC. Options, with their costs:
+  1. *Keep UAC as is (recommended)*: do admin steps yourself when you're at the PC, or have the agent
+     stop with `need_user`/chat when `admin_prompt_open` is true.
+  2. *Pre-approved elevated jobs*: as admin, create a Task Scheduler task "Run with highest
+     privileges" for a specific script; the agent starts it with `schtasks /run /tn <name>` (no prompt).
+     Safe only for fixed scripts that the agent can't edit.
+  3. *Install per user*: `winget_install` with `scope: "user"`, portable apps, apps in
+     `%LOCALAPPDATA%`, which often need no admin.
+  4. *Lower UAC to "Never notify"*: makes every program run elevated silently, malware included.
+     Not recommended.
+- Inside the remote PC, `need_user` shows its card on the **remote** screen; use the main PC's
+  `mcp__janus__need_user` to reach you.
+
+Tests: `tests/remote_test.py` (52: trading refused remotely, Take back control staying until re-enabled, the token check, the tunnel-only port and its marking through the
+real MCP server on two local ports, remote calls in the Hub with and without unattended mode, F10,
+the ssh command line, backoff and supervisor states with a fake ssh; no network, no real ssh).
+
 ## Run
 
 Janus starts manually.
@@ -104,17 +288,17 @@ Starting it twice shows "Janus is already running".
 | What you do | What happens |
 |---|---|
 | Drag the cube | Moves it; the position is remembered |
-| Press **F10** anywhere | Claude is cut off at once: the cube turns red, held keys and mouse buttons are released, and every tool call fails with `STOPPED_BY_USER` |
+| Press **F10** anywhere | The AI agent is cut off at once: the cube turns red, held keys and mouse buttons are released, and every tool call fails with `STOPPED_BY_USER` |
 | Double-click the cube | Opens the Claude coordinator (see the next row) |
 | Right-click the cube or the tray icon | Open Claude coordinator (projects) (Windows Terminal tab `claude: coordinator` → WSL Ubuntu → the projects root `~/projects` → `claude`, so that folder's `CLAUDE.md` applies; it connects to Janus by itself), Stop now, Resume, Open log folder, Show/hide cube, Quit. Change the folder/command with `JANUS_AGENT_DIR` (defaults to `JANUS_PROJECTS_DIR`; set it to `~` for the old home-folder behaviour), `JANUS_AGENT_DISTRO`, `JANUS_AGENT_COMMAND` |
-| Right-click → **Take back control** | Shown while a Claude session holds your keyboard and mouse (see "Keyboard and mouse takeover"): ends its lease at once |
+| Right-click → **Take back control** | Shown while an AI agent session holds your keyboard and mouse (see "Keyboard and mouse takeover"): ends its lease at once |
 | Right-click → **Open Claude in project ▸** | One entry per folder directly inside `~/projects` in the same WSL distro (hidden folders left out, A-Z). Click one to open a Windows Terminal tab titled `claude: <folder>` running `claude` in that folder (the same command as the coordinator entry, only `--cd` is that folder; the root itself is the coordinator entry). The list is read through `wsl.exe` in the background at start-up and every time the menu opens, so the menu shows the last known list at once and updates itself while open; new folders appear without a restart. "Projects folder not found" if it isn't there. Folders whose names contain `;`, `"` or `\` are shown greyed out (Windows Terminal can't pass them safely). Change the folder with `JANUS_PROJECTS_DIR` (`~/...` or an absolute Linux path) |
 | Terminal look | Every terminal these entries open is a new Windows Terminal window of 100×26 (`wt --size`, set with `JANUS_TERMINAL_SIZE`, e.g. `120,30`) using the hidden profile "Janus Claude" with a 9 pt font (`JANUS_TERMINAL_FONT_SIZE`). Windows Terminal has no font flag, so Janus writes that profile as a fragment, `%LOCALAPPDATA%\Microsoft\Windows Terminal\Fragments\Janus\janus.json`, at start-up and before each launch when it is missing or out of date (`agents.ensure_profile`). Windows Terminal reads fragments when it starts, so a new or changed one applies after every Windows Terminal window has been closed once; until then (or if the file can't be written) the tab opens with your default profile |
 | Right-click → the open Claude sessions | Listed right under "Open Claude coordinator (projects)", one line per Windows Terminal tab running Claude: its task (the tab title Claude sets) and an orange dot = waiting for you or blue dot = working; waiting ones first. Click one to bring its window to the front and switch to its tab. Read fresh every time the menu opens (`janus/agents.py`: `list_sessions`, `focus_session`) |
 | Double-click the tray icon | Show or hide the cube |
 | Hover the cube | Shows what Janus is doing |
 
-Cube: tumbles in random directions when idle; while Claude is working it spins fast and steadily around
+Cube: tumbles in random directions when idle; while the AI agent is working it spins fast and steadily around
 its current axis (about one turn per 1.9 s), with lightning during a tool call and vivid colours swirling
 inside that change to a new random set every 1-2 s (glow and edges stay blue;
 `STATES["active"]` + `mix` in `overlay/window.py`, `uMix` in `overlay/cube.frag`); amber while asking
@@ -262,7 +446,8 @@ browser tool for web pages; Janus is the fallback.
 
 Since 17 Nov 2026: `need_user` (halt card) added, and `janus_status` calls no longer renew the
 one-driver lock (a stale lock used to give other sessions `BUSY` for as long as status was polled).
-Claude Code in WSL connects through `wsl_bridge.py` (see its docstring).
+Claude Code in WSL connects through `wsl_bridge.py` (see its docstring); a remote PC through
+`remote_bridge.py` (see "Remote PC").
 
 ## Testing
 

@@ -187,7 +187,7 @@
       if (watched) {
         watched = false;
         captionsBackOff();
-        toast("Janus stopped watching. Ask Claude what it learned.");
+        toast("Janus stopped watching. Ask your AI assistant what it learned.");
       }
       nextAt = now + ASK_MS;
       return;

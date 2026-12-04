@@ -179,7 +179,7 @@ class Meetings:
                 audit.record("meet_stop", meeting=code, lines=len(m.lines),
                              why="stopped" if stopped else "left the call")
                 notes.append(("Meet notes saved", (f'{len(m.lines)} lines from "{m.title}". '
-                                                   "Ask Claude for the meeting notes.")))
+                                                   "Ask your AI assistant for the meeting notes.")))
             if body.get("captions_failed") and m.in_call and not m.told_captions_off:
                 m.told_captions_off = True
                 notes.append(("Meet notes: captions are off", ("Meet's captions are off, so nothing "
@@ -260,7 +260,11 @@ class Meetings:
 
     def recent(self, n: int = 6) -> list[dict]:
         try:
-            files = sorted(self.folder.glob("*.md"), key=lambda p: p.stat().st_mtime, reverse=True)
+            # Newest activity first. Files written within the same file-time tick (coarse on some
+            # drives) tie on mtime; the name (which starts with the meeting's start time,
+            # YYYY-MM-DD-HHMM) then puts the later meeting first, so the order is always the same.
+            files = sorted(self.folder.glob("*.md"), key=lambda p: (p.stat().st_mtime, p.name),
+                           reverse=True)
         except OSError:
             return []
         out = []

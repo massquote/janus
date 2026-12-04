@@ -2,6 +2,7 @@
 
 import functools
 import hmac
+import json
 import logging
 import os
 import platform
@@ -13,7 +14,7 @@ from mcp.types import ToolAnnotations
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from . import __version__, audit
+from . import __version__, audit, remote
 from .config import HOST, KILL_KEY, LOG_DIR, MCP_PATH, PORT, READER_EXTENSION_ID, get_token
 from .state import GateError
 
@@ -198,9 +199,16 @@ def tracked(fn):
 
     @functools.wraps(fn)
     def wrapper(*args, **kwargs):
-        if hub is not None:
-            hub.begin(fn.__name__)  # raises STOPPED_BY_USER / NOT_APPROVED
-        audit.record(fn.__name__, args=kwargs)
+        if remote.is_remote():  # came through the tunnel with the remote token (remote.RemoteGate)
+            if hub is None:
+                raise GateError("Janus is starting up")
+            detail = json.dumps(kwargs, ensure_ascii=False, default=str)[:400]
+            hub.begin_remote(fn.__name__, detail)  # STOPPED_BY_USER / BUSY / TAKEOVER_DECLINED
+            audit.record(fn.__name__, args=kwargs, remote=True)
+        else:
+            if hub is not None:
+                hub.begin(fn.__name__)  # raises STOPPED_BY_USER / NOT_APPROVED
+            audit.record(fn.__name__, args=kwargs)
         try:
             return fn(*args, **kwargs)
         finally:
@@ -240,6 +248,42 @@ def janus_status() -> dict:
             "ask_before_takeover": bool(hub and hub.ask_before_takeover),
             "lease_active": lease is not None,
             "lease_project": lease["project"] if lease else "",
+        },
+        **_remote_status(),
+    }
+
+
+def _remote_status() -> dict:
+    """What a remote caller (through the tunnel) needs to know; nothing extra for local callers."""
+    if not remote.is_remote():
+        return {"connection": "local"}
+    ra = getattr(hub, "remote", None)
+    unattended = bool(ra and ra.unattended_now())
+    taken_back = bool(ra and ra.taken_back)
+    return {
+        "connection": "remote",
+        "remote": {
+            "unattended": unattended,
+            "keyboard_mouse_taken_back": taken_back,
+            **({"taken_back_note": (
+                "Someone at the remote PC took back control of its keyboard and mouse. Input "
+                "tools are refused until it is re-enabled at that PC (Janus cube menu → Remote "
+                "access → Allow remote control again). Look-only tools work."
+            )} if taken_back else {}),
+            "local_only_tools": ["trade_propose", "trade_close", "mt4_setup"],
+            "note": (
+                "You are controlling the user's REMOTE PC through Janus remote access; usually "
+                "nobody sits in front of it. "
+                + ("Keyboard/mouse takeover there is pre-approved (unattended mode), so before "
+                   "you take over, ask the user on their MAIN PC with the need_user tool of the "
+                   "local Janus server (in Claude Code: mcp__janus__need_user). "
+                   if unattended else
+                   "Keyboard/mouse takeover shows the Continue card on the REMOTE screen; if "
+                   "nobody is there it times out with TAKEOVER_DECLINED. ")
+                + "need_user on this server shows its card on the remote screen, not the main "
+                "PC. Windows admin (UAC) prompts there can't be clicked by automation; a locked "
+                "or sleeping remote desktop can't be automated."
+            ),
         },
     }
 
@@ -626,7 +670,7 @@ def need_user(message: str, window: str = "", wait_seconds: float = 300) -> dict
 
     Use this instead of ending your turn when you're stuck, then carry on by yourself.
     Also good before a keyboard/mouse task: say what you're about to do, so the user expects
-    Janus's "Claude wants to use your keyboard and mouse" card (need_user itself never asks it).
+    Janus's "An AI agent wants to use your keyboard and mouse" card (need_user itself never asks it).
     message: one or two plain sentences saying exactly what to do, e.g. "Type your passphrase in
     the Cygwin window and press Enter, then click Done."
     window: optional window (handle, title or app) brought to the front first so they can act at once.
@@ -744,6 +788,54 @@ def wizard_view(window: str = "") -> dict:
     return install.wizard_view(window or None)
 
 
+def _listen(port: int):
+    import socket
+
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):  # Windows: nobody else may share the port
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        s.bind((HOST, port))
+        s.listen(128)
+        s.setblocking(False)
+    except OSError:
+        s.close()
+        raise
+    return s
+
+
+def build_app(access=None, remote_port: int | None = None):
+    """The MCP app (with /gate and the extension routes), behind RemoteGate when remote access
+    exists: connections on remote_port may only reach /mcp with the remote token."""
+    app = mcp.streamable_http_app(streamable_http_path=MCP_PATH, host=HOST)
+    if access is not None and remote_port:
+        app = remote.RemoteGate(app, access, remote_port, MCP_PATH)
+    return app
+
+
 def run() -> None:
+    """Serve 127.0.0.1:PORT (local Claude sessions, the hook, the Chrome extension) and, on its
+    own socket, 127.0.0.1:remote_listen_port (only the SSH tunnel's end; see remote.py)."""
+    import uvicorn
+
+    sockets = [_listen(PORT)]
+    access = getattr(hub, "remote", None)
+    remote_port = None
+    if access is not None:
+        try:
+            sockets.append(_listen(access.listen_port))
+            remote_port = access.listen_port
+            access.listening = True
+            log.info("Remote-access listener on http://%s:%s%s (tunnel only, token required)",
+                     HOST, remote_port, MCP_PATH)
+        except OSError as e:
+            access.listen_error = (f"Port {access.listen_port} on 127.0.0.1 is in use, so remote "
+                                   f"access can't work ({e.strerror or e}). Change "
+                                   "remote_listen_port in config.json and restart Janus.")
+            log.error(access.listen_error)
+        if access.enabled:
+            access.start_tunnel()
     log.info("MCP server on http://%s:%s%s", HOST, PORT, MCP_PATH)
-    mcp.run(transport="streamable-http", host=HOST, port=PORT, streamable_http_path=MCP_PATH)
+    app = build_app(access, remote_port)
+    server = uvicorn.Server(uvicorn.Config(app, log_level=mcp.settings.log_level.lower()))
+    anyio.run(server.serve, sockets)

@@ -593,7 +593,7 @@ class WatchWithMe:
                 "long": "That's 4 hours, the most in one go. "}.get(why, "")
         self._notify(f"Watched: {(s.video or s.title)[:60]}",
                      f"{lead}{mins} min, {s.words()} words, {len(s.pictures)} pictures saved. "
-                     "Ask Claude what it learned.")
+                     "Ask your AI assistant what it learned.")
         return {"ok": True, "folder": str(s.folder), "words": s.words(), "pictures": len(s.pictures)}
 
     def toggle(self) -> dict:

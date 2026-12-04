@@ -51,7 +51,7 @@ Before your **first** call that types, clicks, scrolls, drags or changes the win
 (`type_text`, `press_keys`, `mouse_click`, `mouse_drag`, `scroll`, `click_element`, `set_text`,
 `element_action`, `focus_window`, `window_action`, `launch_app`, `open_path`, `run_installer`,
 `run_powershell`, `mt4_setup`), Janus shows the user a card on top of everything:
-**"Claude wants to use your keyboard and mouse"** with **Continue** / **Not now** (sound and
+**"An AI agent wants to use your keyboard and mouse"** with **Continue** / **Not now** (sound and
 notification too). Your call waits for the answer (up to 110 s). This happens in every mode,
 auto included, and nothing you pass can skip it. Look-only tools and `need_user` never ask.
 
@@ -187,6 +187,22 @@ SDK platform and an emulator image → set `ANDROID_HOME` (PowerShell, then veri
   `D:\AI Projects\janus\tests\sandbox.py`. Never test typing or clicking on real apps.
 - When the task is done, say what you changed (apps installed, settings changed, files
   created) so the user can check it.
+
+## Remote PC (`janus-remote`)
+
+The user may also have Janus on a **second Windows PC** at another location, reached through an
+SSH tunnel. Its tools appear as `mcp__janus-remote__<tool>` (same tools as `janus`).
+`janus_status` there answers `"connection": "remote"`.
+
+- Usually **nobody sits at the remote PC**. With its *unattended* mode on (the default), your
+  keyboard/mouse takeover there is pre-approved, so **ask the user on the main PC first**: call the
+  local `mcp__janus__need_user` ("I'm about to drive the VB6 app on your remote PC for about 5
+  minutes"), and go ahead only on `done`.
+- `mcp__janus-remote__need_user` shows its card on the **remote** screen, where nobody may see it.
+- The remote PC must be logged in and unlocked; a locked or sleeping desktop can't be automated.
+  UAC prompts there can't be clicked (tell the user; don't try).
+- F10 on the remote PC stops you and drops the tunnel; then the tools fail to connect. Stop and ask.
+- Every remote call is logged on the remote PC as remote; the same rules (ask first, privacy) apply.
 
 ## Trading (MetaTrader)
 

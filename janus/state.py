@@ -21,6 +21,12 @@ Takeover (asking before Claude uses your keyboard and mouse):
   6. Not now / no answer = TAKEOVER_DECLINED, and that session's input is refused for
      takeover_decline_cooldown_seconds without another card (no card loops).
   This is all decided here, in Janus; no tool parameter or hook output can skip it.
+
+Remote access (remote.py): calls that came through the SSH tunnel with the remote token go
+through begin_remote() instead of the hook's gate. They all share one session id ("remote").
+With "unattended" on, their takeover lease is granted without the card (nobody is at this PC);
+otherwise the card asks on this screen as usual. F10 refuses them like everything else and drops
+the tunnel.
 """
 
 import itertools
@@ -59,11 +65,19 @@ INPUT_TOOLS = frozenset({
     "run_powershell",  # runs on the desktop: can open windows and send keys (SendKeys)
     "mt4_setup",       # drags and clicks inside MetaTrader
 })
+# Trading tools: never through Janus Remote (remote.py), only for sessions on this PC.
+REMOTE_LOCAL_ONLY_TOOLS = frozenset({"trade_propose", "trade_close", "mt4_setup"})
+REMOTE_TAKEN_BACK_MSG = (
+    "TAKEOVER_DECLINED: someone at the remote PC took back control of its keyboard and mouse. "
+    "Remote keyboard/mouse control stays off until it is re-enabled at that PC (Janus cube menu "
+    "→ Remote access → Allow remote control again). No input was sent. Look-only tools still "
+    "work. Stop and tell the user; don't retry."
+)
 TAKEOVER_ASK_TIMEOUT = 110.0  # unanswered takeover cards count as "Not now" after this long
 GATE_BUDGET = 118.0           # the hook gives up after 125 s; both cards must fit inside this
 
 STOPPED_MSG = (
-    "STOPPED_BY_USER: the user pressed F10 and cut Claude off. Stop and ask the user "
+    "STOPPED_BY_USER: the user pressed F10 and cut the AI agent off. Stop and ask the user "
     "before trying again; they resume Janus from the cube's right-click menu."
 )
 
@@ -167,6 +181,7 @@ class Hub(QObject):
         self.reader = None      # read-aloud for the Chrome extension (reader.Reader), set by __main__
         self.meetings = None    # Meet captions -> transcripts (meetings.Meetings), set by __main__
         self.watch = None       # cube → Watch with me (watch.WatchWithMe), set by __main__
+        self.remote = None      # remote access (remote.RemoteAccess), set by __main__
         # Takeover lease: the one session allowed to use the keyboard and mouse right now.
         self.ask_before_takeover = config.ask_before_takeover()  # read once, at start-up
         self.lease_session: str | None = None
@@ -195,12 +210,12 @@ class Hub(QObject):
                 return "defer", "status check"
             if self.holder and self.holder != session and now - self.holder_last < HOLD_SECONDS:
                 return "deny", (
-                    "BUSY: another Claude session is using Janus right now. "
+                    "BUSY: another AI agent session is using Janus right now. "
                     f"Try again in about {int(HOLD_SECONDS - (now - self.holder_last)) + 1} seconds."
                 )
             if tool in INPUT_TOOLS and self.lease_session not in (None, session):
                 return "deny", (
-                    "BUSY: another Claude session has the user's keyboard and mouse right now. "
+                    "BUSY: another AI agent session has the user's keyboard and mouse right now. "
                     "Wait and try again later, or tell the user."
                 )
             if mode in NO_ASK_MODES or session in self.allowed_sessions:
@@ -279,14 +294,14 @@ class Hub(QObject):
                 self.lease_last = now
                 return True, ""
             if self.lease_session is not None:
-                return False, ("BUSY: another Claude session has the user's keyboard and mouse "
+                return False, ("BUSY: another AI agent session has the user's keyboard and mouse "
                                "right now. Wait and try again later, or tell the user.")
             until, why = self.declined.get(session, (0.0, ""))
             if now < until:
                 return False, self._declined_msg(why, until - now)
             req = next((r for r in self.pending if r.kind == "takeover"), None)
             if req is not None and req.session != session:
-                return False, ("BUSY: Janus is asking the user about another Claude session "
+                return False, ("BUSY: Janus is asking the user about another AI agent session "
                                "taking the keyboard and mouse. Try again later.")
             first = req is None
             if first:  # parallel calls from one session share one card
@@ -299,8 +314,8 @@ class Hub(QObject):
             req.where = self.foreground_title()
             audit.record("takeover_requested", session=session, project=project, tool=tool,
                          target=req.detail, window_in_front=req.where)
-            self.notify.emit("Claude wants your keyboard and mouse",
-                             f"{project or 'A Claude session'} wants to run {tool}. "
+            self.notify.emit("An AI agent wants your keyboard and mouse",
+                             f"{project or 'An AI agent session'} wants to run {tool}. "
                              "Continue or Not now on the card.")
             self.attention()
             self.asks_changed.emit()
@@ -352,9 +367,9 @@ class Hub(QObject):
     @staticmethod
     def _declined_msg(why: str, left: float) -> str:
         what = {
-            "timeout": "did not answer Janus's \"Claude wants to use your keyboard and mouse\" card",
+            "timeout": "did not answer Janus's \"An AI agent wants to use your keyboard and mouse\" card",
             "take_back": "took back control of their keyboard and mouse",
-        }.get(why, "said \"Not now\" to Claude using their keyboard and mouse")
+        }.get(why, "said \"Not now\" to the AI agent using their keyboard and mouse")
         return (
             f"TAKEOVER_DECLINED: the user {what}. No input was sent. Stop and ask the user in chat "
             "whether and when you may use their keyboard and mouse; don't retry on your own "
@@ -383,6 +398,14 @@ class Hub(QObject):
             if ended:
                 self.declined[ended[0]] = (time.time() + config.takeover_decline_cooldown(),
                                            "take_back")
+        if ended and self.remote is not None:
+            from .remote import REMOTE_SESSION
+
+            if ended[0] == REMOTE_SESSION:
+                # Someone at this PC took control back from the remote session: it stays without
+                # keyboard and mouse until re-enabled from this PC's menu (no return after the
+                # cooldown, unattended or not).
+                self.remote.set_taken_back()
         self._lease_ended(ended, "take_back")
 
     def _end_lease_locked(self):
@@ -402,7 +425,7 @@ class Hub(QObject):
                      held_seconds=held)
         if reason in ("idle", "take_back"):
             self.notify.emit("You have the keyboard and mouse back",
-                             f"{project or 'Claude'} no longer controls them"
+                             f"{project or 'The AI agent'} no longer controls them"
                              + (" (no input for a while)." if reason == "idle" else "."))
         self.changed.emit()
 
@@ -480,7 +503,7 @@ class Hub(QObject):
                              kind="help", labels=("Done", "Can't now"), timeout=wait)
             self.pending.append(req)
         audit.record("help_ask", where=where, message=message[:300])
-        self.notify.emit("Claude needs you", message[:200])
+        self.notify.emit("Your AI agent needs you", message[:200])
         _attention_sound()
         self.asks_changed.emit()
         self.changed.emit()
@@ -519,22 +542,85 @@ class Hub(QObject):
                     req.event.set()
                     break
 
+    # ---------------- remote calls (server thread, blocking) ----------------
+    def begin_remote(self, tool: str, detail: str = "") -> None:
+        """Start a tool call that came through the tunnel (token already checked). Stands in for
+        the hook's gate: F10, one driver at a time, and the keyboard-and-mouse lease (granted
+        without a card while unattended mode is on). Raises GateError when refused."""
+        from .remote import REMOTE_PROJECT, REMOTE_SESSION
+
+        remote = self.remote
+        if tool in REMOTE_LOCAL_ONLY_TOOLS:
+            audit.record("remote_refused", reason="trading is local only", tool=tool)
+            raise GateError(
+                f"LOCAL_ONLY: {tool} (trading / MetaTrader) is only available on the local PC, "
+                "never through Janus Remote. Don't retry; tell the user.")
+        if remote is None or not remote.enabled:
+            raise GateError("REMOTE_OFF: remote access is switched off on this PC.")
+        if tool in INPUT_TOOLS and remote.taken_back:
+            raise GateError(REMOTE_TAKEN_BACK_MSG)
+        if tool in EXEMPT_TOOLS:
+            self.begin(tool, remote=True)
+            return
+        self.check_lease()
+        now = time.time()
+        with self._lock:
+            if self.stopped:
+                raise GateError(STOPPED_MSG)
+            if self.holder and self.holder != REMOTE_SESSION and now - self.holder_last < HOLD_SECONDS:
+                raise GateError(
+                    "BUSY: an AI agent session on the remote PC itself is using Janus right now. "
+                    f"Try again in about {int(HOLD_SECONDS - (now - self.holder_last)) + 1} seconds.")
+            if tool in INPUT_TOOLS and self.lease_session not in (None, REMOTE_SESSION):
+                raise GateError(
+                    "BUSY: an AI agent session on the remote PC itself has its keyboard and mouse. "
+                    "Wait and try again later, or tell the user.")
+            granted = None
+            if (tool in INPUT_TOOLS and self.ask_before_takeover and remote.unattended_now()
+                    and self.lease_session is None):
+                until, why = self.declined.get(REMOTE_SESSION, (0.0, ""))
+                if now < until:
+                    raise GateError(self._declined_msg(why, until - now))
+                # Unattended: nobody is at this PC to click Continue; the user approved on the
+                # main PC. The lease is otherwise the same (idle end, F10, Take back control).
+                self.lease_session, self.lease_project = REMOTE_SESSION, REMOTE_PROJECT
+                self.lease_since = self.lease_last = now
+                self.input_cancel.clear()
+                granted = now
+            self.holder, self.holder_last = REMOTE_SESSION, now
+        if granted is not None:
+            audit.record("takeover_granted", session=REMOTE_SESSION, project=REMOTE_PROJECT,
+                         tool=tool, via="unattended", remote=True,
+                         idle_seconds=config.takeover_idle_seconds())
+            self.notify.emit("Janus Remote is controlling this PC",
+                             "From the main PC. Press F10 to stop it.")
+            self.changed.emit()
+        elif tool in INPUT_TOOLS:
+            ok, reason = self.takeover(REMOTE_SESSION, REMOTE_PROJECT, tool, detail,
+                                       TAKEOVER_ASK_TIMEOUT)
+            if not ok:
+                raise GateError(reason)
+        self.begin(tool, remote=True)
+
     # ---------------- tool execution (server thread) ----------------
-    def begin(self, tool: str) -> None:
+    def begin(self, tool: str, remote: bool = False) -> None:
+        """Start a tool call. Local calls need the ticket the hook's gate left; remote calls
+        (remote=True) were checked by begin_remote instead."""
         now = time.time()
         with self._lock:
             if self.stopped and tool not in EXEMPT_TOOLS:
                 raise GateError(STOPPED_MSG)
             if tool not in EXEMPT_TOOLS:
-                for i, (t, ts) in enumerate(self.tickets):
+                for i, (t, ts) in enumerate(self.tickets if not remote else ()):
                     if t == tool and now - ts < TICKET_TTL:
                         del self.tickets[i]
                         break
                 else:
-                    raise GateError(
-                        "NOT_APPROVED: Janus tools must be called from Claude Code with the "
-                        "Janus permission hook installed (run install_claude.py in the Janus folder)."
-                    )
+                    if not remote:
+                        raise GateError(
+                            "NOT_APPROVED: every Janus tool call must first pass Janus's permission "
+                            "gate (POST /gate with the token), which the client's hook does. For "
+                            "Claude Code: run install_claude.py in the Janus folder.")
                 if tool in INPUT_TOOLS and self.ask_before_takeover:
                     if self.lease_session is None:  # ended between the gate and now
                         raise GateError(
@@ -579,9 +665,11 @@ class Hub(QObject):
         self._lease_ended(ended, reason)
         if self.reader is not None:
             self.reader.stop()  # F10 also silences reading aloud
+        if self.remote is not None:
+            self.remote.on_kill()  # F10 also drops the tunnel (and the remote session) until Resume
         if not already:
             audit.record("kill_switch", reason=reason)
-            self.notify.emit("Janus stopped", "Claude is cut off. Right-click the cube to resume.")
+            self.notify.emit("Janus stopped", "The AI agent is cut off. Right-click the cube to resume.")
         self.asks_changed.emit()
         self.changed.emit()
 
@@ -590,6 +678,8 @@ class Hub(QObject):
             self.stopped = False
             self.cancel.clear()
         audit.record("resume")
+        if self.remote is not None:
+            self.remote.on_resume()
         self.changed.emit()
 
     # ---------------- read by the overlay ----------------
@@ -619,17 +709,20 @@ class Hub(QObject):
             return "Janus: stopped (F10). Right-click to resume."
         if s == "ask":
             if self.pending and self.pending[0].kind == "takeover":
-                return "Janus: Claude wants to use your keyboard and mouse, see the card"
-            return "Janus: a Claude session is asking for permission"
+                return "Janus: an AI agent wants to use your keyboard and mouse, see the card"
+            return "Janus: an AI agent session is asking for permission"
         if s == "help":
-            return "Janus: halted. Claude needs you, see the card"
-        lease = self.lease_project or ("a Claude session" if self.lease_session else "")
+            return "Janus: halted. Your AI agent needs you, see the card"
+        lease = self.lease_project or ("an AI agent session" if self.lease_session else "")
         if s == "active":
             drive = f", {lease} has your keyboard and mouse" if lease else ""
-            return f"Janus: Claude is acting{f' ({self.current})' if self.current else ''}{drive}"
+            return f"Janus: the AI agent is acting{f' ({self.current})' if self.current else ''}{drive}"
         if lease:
             return (f"Janus: {lease} has your keyboard and mouse. "
                     "Right-click → Take back control, or press F10.")
         n = len(self.allowed_sessions)
         allowed = f", {n} session{'s' if n != 1 else ''} allowed" if n else ""
-        return f"Janus: idle, {self.calls} calls so far{allowed}. Press F10 to stop Claude."
+        remote = ""
+        if self.remote is not None and self.remote.enabled:
+            remote = f" Remote access on (tunnel {self.remote.tunnel.state})."
+        return f"Janus: idle, {self.calls} calls so far{allowed}. Press F10 to stop the AI agent.{remote}"

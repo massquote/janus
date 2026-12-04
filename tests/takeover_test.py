@@ -415,7 +415,7 @@ def test_card_text_and_buttons_offscreen(hub, monkeypatch):
     req.where = "Untitled - Notepad"
     hub.pending.append(req)
     c.refresh()
-    assert c.title.text() == "Claude wants to use your keyboard and mouse"
+    assert c.title.text() == "An AI agent wants to use your keyboard and mouse"
     assert "my-app" in c.who.text() and "s-aaaa11" in c.who.text()
     assert "type_text" in c.who.text() and "Take back control" in c.who.text()
     assert 'Target: window "Notepad"' in c.detail.text()

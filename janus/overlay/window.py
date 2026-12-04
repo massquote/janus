@@ -204,7 +204,7 @@ class CubeWindow(QWidget):
         project_menu = self._projects_menu(m)
         take_back = QAction("Take back control (keyboard and mouse)", m)  # only while a lease is on
         take_back.triggered.connect(self.hub.take_back)
-        stop = QAction("Stop Claude now (F10)", m)
+        stop = QAction("Stop the AI agent now (F10)", m)
         stop.triggered.connect(lambda: self.hub.kill("menu"))
         resume = QAction("Resume", m)
         resume.triggered.connect(self.hub.resume)
@@ -221,6 +221,7 @@ class CubeWindow(QWidget):
         if wt is not None:
             watch.triggered.connect(lambda: wt.toggle())
         watched = self._watched_menu(m)
+        remote_menu = self._remote_menu(m)
         rd = getattr(self.hub, "reader", None)
         stop_reading = QAction("Stop reading aloud", m)
         pause_reading = QAction("Pause reading aloud", m)  # becomes "Resume ..." while paused
@@ -233,7 +234,7 @@ class CubeWindow(QWidget):
             lease = self.hub.lease_info()
             take_back.setVisible(lease is not None)
             if lease is not None:
-                who = (lease["project"] or "Claude").replace("&", "&&")
+                who = (lease["project"] or "the AI agent").replace("&", "&&")
                 take_back.setText(f"Take back control ({who} has your keyboard and mouse)")
             stop.setEnabled(not self.hub.stopped)
             resume.setEnabled(self.hub.stopped)
@@ -262,6 +263,8 @@ class CubeWindow(QWidget):
             m.addMenu(meet_menu)
         if watched is not None:
             m.addMenu(watched)
+        if remote_menu is not None:
+            m.addMenu(remote_menu)
         for a in (logs, show):
             m.addAction(a)
         m.addSeparator()
@@ -444,6 +447,66 @@ class CubeWindow(QWidget):
             folder.triggered.connect(lambda: procenv.shell_open(str(WATCH_DIR)))
             folder.setEnabled(WATCH_DIR.exists())
             sub.addAction(folder)
+
+        sub.aboutToShow.connect(fill)
+        fill()
+        return sub
+
+    def _remote_menu(self, parent) -> QMenu | None:
+        """Remote access (Janus Remote): let an AI agent on the main PC control this PC through the SSH tunnel.
+        Status, on/off, unattended on/off, the token (copy / show / new)."""
+        ra = getattr(self.hub, "remote", None)
+        if ra is None:
+            return None
+        from ..config import REMOTE_TOKEN_FILE, SETTINGS_FILE
+        from ..engine import procenv
+
+        sub = QMenu("Remote access", parent)
+
+        def copy_token() -> None:
+            QApplication.clipboard().setText(ra.token)
+            self.hub.notify.emit("Remote token copied",
+                                 "Paste it into the token file on the main PC (README, Remote PC).")
+
+        def renew() -> None:
+            ra.renew_token()
+            copy_token()
+
+        def fill() -> None:
+            sub.clear()
+            line = QAction(ra.status_line()[:140].replace("&", "&&"), sub)
+            line.setEnabled(False)
+            sub.addAction(line)
+            if ra.listen_error:
+                err = QAction(ra.listen_error[:140].replace("&", "&&"), sub)
+                err.setEnabled(False)
+                sub.addAction(err)
+            on = QAction("Allow remote control of this PC (SSH tunnel)", sub, checkable=True)
+            on.setChecked(ra.enabled)
+            on.toggled.connect(ra.set_enabled)
+            sub.addAction(on)
+            un = QAction("Unattended: no Continue card for remote sessions", sub, checkable=True)
+            un.setChecked(ra.unattended)
+            un.setEnabled(ra.enabled)
+            un.toggled.connect(ra.set_unattended)
+            sub.addAction(un)
+            if ra.taken_back:
+                again = QAction("Allow remote control again (keyboard and mouse)", sub)
+                again.triggered.connect(ra.allow_again)
+                sub.addAction(again)
+            sub.addSeparator()
+            cp = QAction("Copy remote token", sub)
+            cp.triggered.connect(copy_token)
+            sub.addAction(cp)
+            show = QAction("Show remote token file", sub)
+            show.triggered.connect(lambda: procenv.popen(["notepad.exe", str(REMOTE_TOKEN_FILE)]))
+            sub.addAction(show)
+            new = QAction("New remote token (the main PC must get the new one)", sub)
+            new.triggered.connect(renew)
+            sub.addAction(new)
+            cfg = QAction("Edit settings (droplet address, key)…", sub)
+            cfg.triggered.connect(lambda: procenv.popen(["notepad.exe", str(SETTINGS_FILE)]))
+            sub.addAction(cfg)
 
         sub.aboutToShow.connect(fill)
         fill()

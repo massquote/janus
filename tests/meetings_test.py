@@ -164,7 +164,7 @@ def test_notes_on_then_stopped_then_on_again(mt):
     assert told(mt) == ["Meet notes on"]  # right away, before anyone speaks
     upd(mt, ("p-1", "You", "Last words"), stopped=True)
     assert told(mt) == ["Meet notes on", "Meet notes saved"]
-    assert "1 lines" in mt.hub.notify.calls[-1][1] and "Ask Claude" in mt.hub.notify.calls[-1][1]
+    assert "1 lines" in mt.hub.notify.calls[-1][1] and "Ask your AI assistant" in mt.hub.notify.calls[-1][1]
     assert said(mt) == ["Me: Last words"]  # the words sent with the stop are kept
     assert not mt.status()["live"] and mt.status_line() == 'Last: "Weekly sync" (1 lines)'
     mt.clock.t += 60

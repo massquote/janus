@@ -24,14 +24,14 @@ def start(hub) -> threading.Thread:
             log.error("Could not register F10 (another app owns it). Use the cube menu to stop.")
             hub.notify.emit(
                 "F10 unavailable",
-                "Another app has claimed F10. Use the cube's right-click menu to stop Claude.",
+                "Another app has claimed F10. Use the cube's right-click menu to stop the AI agent.",
             )
             return
         log.info("F10 kill switch armed")
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
             if msg.message == WM_HOTKEY and msg.wParam == HOTKEY_ID:
-                log.warning("F10 pressed: cutting Claude off")
+                log.warning("F10 pressed: cutting the AI agent off")
                 hub.kill("F10")
         user32.UnregisterHotKey(None, HOTKEY_ID)
 
