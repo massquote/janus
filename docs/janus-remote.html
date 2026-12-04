@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to use Janus Remote</title>
+<style>
+  :root { color-scheme: light dark; --fg:#1d2530; --muted:#5b6878; --bg:#fbfcfd; --card:#eef2f6;
+          --line:#d5dde6; --accent:#0a6fb0; --warn:#9a5b00; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg:#dbe7f5; --muted:#8fa0b4; --bg:#0d131c; --card:#16202f; --line:#2a3a50;
+            --accent:#5fd4ff; --warn:#ffb547; }
+  }
+  body { font: 16px/1.6 "Segoe UI", system-ui, sans-serif; color: var(--fg); background: var(--bg);
+         max-width: 52rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  h1 { font-size: 1.9rem; margin-bottom: .2rem; }
+  h2 { margin-top: 2.4rem; padding-top: .6rem; border-top: 1px solid var(--line); }
+  h3 { margin-top: 1.6rem; }
+  .lead { color: var(--muted); margin-top: 0; }
+  code, pre { font-family: Consolas, "Cascadia Mono", monospace; font-size: .92em; }
+  code { background: var(--card); padding: .05em .35em; border-radius: 4px; }
+  pre { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: .8rem 1rem;
+        overflow-x: auto; white-space: pre; }
+  pre code { background: none; padding: 0; }
+  .note { border-left: 4px solid var(--accent); background: var(--card); padding: .6rem 1rem; border-radius: 0 8px 8px 0; }
+  .warn { border-left: 4px solid var(--warn); background: var(--card); padding: .6rem 1rem; border-radius: 0 8px 8px 0; }
+  .menu { font-weight: 600; }
+  table { border-collapse: collapse; width: 100%; margin: .8rem 0; }
+  th, td { border: 1px solid var(--line); padding: .45rem .6rem; text-align: left; vertical-align: top; }
+  th { background: var(--card); }
+  nav ol { columns: 2; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+
+<h1>How to use Janus Remote</h1>
+<p class="lead">Let your AI agent on your main PC see and use a second Windows PC, safely, through your own server.</p>
+
+<nav>
+<ol>
+  <li><a href="#what">What Janus Remote is</a></li>
+  <li><a href="#droplet">Setup: the droplet</a></li>
+  <li><a href="#remote">Setup: the remote PC</a></li>
+  <li><a href="#main">Setup: the main PC</a></li>
+  <li><a href="#daily">Everyday use</a></li>
+  <li><a href="#limits">What doesn't work remotely</a></li>
+  <li><a href="#trouble">Troubleshooting</a></li>
+  <li><a href="#off">Switching it off</a></li>
+</ol>
+</nav>
+
+<h2 id="what">What Janus Remote is</h2>
+<p>Janus normally lets an AI agent work only on the PC it runs on. <b>Janus Remote</b> lets your AI agent on
+your <b>main PC</b> use all of Janus's tools (read windows, click buttons, type, take screenshots, run
+PowerShell…) on a <b>second Windows PC</b> somewhere else, for example to study an old desktop app.</p>
+<p>Both PCs connect <i>out</i> to your droplet (159.65.130.184) over SSH. Nothing is opened to the internet:
+the droplet only passes traffic between its own internal ports, and Janus on the remote PC listens only to
+itself.</p>
+<pre><code>main PC                         droplet 159.65.130.184                remote PC
+your AI agent ── bridge ── ssh ──▶ port 7879 (internal) ◀── ssh ── Janus (started by Janus)</code></pre>
+<ul>
+  <li>It is <b>off</b> until you switch it on, on the remote PC.</li>
+  <li>The main PC must send a secret <b>remote token</b>; without it every request is refused.</li>
+  <li>While the agent is acting, the remote screen shows <b>"Janus Remote is controlling this PC — press F10 to stop"</b>.</li>
+  <li>Every remote action is written to the remote PC's action log, marked as remote.</li>
+</ul>
+<p class="note">Technical details (ports, settings, logs) are in the README, section "Remote PC: Janus Remote".</p>
+
+<h2 id="droplet">One-time setup: the droplet</h2>
+<p>The droplet <b>159.65.130.184</b> already has a user called <code>tunnel</code> that has no shell: it
+can only forward one port. The main PC's key is already allowed.</p>
+<p>The remote PC's key must be added by whoever administers the droplet. Send them the remote PC's
+<b>public</b> key (see the next part); they add it as one line:</p>
+<pre><code>restrict,port-forwarding,permitlisten="localhost:7879" ssh-ed25519 AAAA… janus-remote-pc</code></pre>
+<p>That key can then only open port 7879 inside the droplet, nothing else.</p>
+
+<h2 id="remote">One-time setup: the remote PC</h2>
+<h3>1. Put Janus on it</h3>
+<p>Copy the whole <code>dist\Janus</code> folder from a Janus build (it contains <code>Janus.exe</code>) to
+the remote PC, for example to <code>C:\Janus</code>, and start <code>Janus.exe</code>. You'll see the cube.
+(Or set Janus up from source there, as in the README's Setup.)</p>
+
+<h3>2. Make a key and send its public half</h3>
+<p>Open <b>PowerShell</b> and run (press <b>Enter twice</b> when asked for a passphrase, so there is none):</p>
+<pre><code>ssh-keygen -t ed25519 -f "$env:USERPROFILE\.ssh\janus_tunnel" -C janus-remote-pc
+Get-Content "$env:USERPROFILE\.ssh\janus_tunnel.pub"</code></pre>
+<p>Send the one line that the second command prints (it starts with <code>ssh-ed25519</code>) to the droplet
+administrator. Never send the file without <code>.pub</code>: that one is the private key.</p>
+<p class="note">If PowerShell says <code>ssh-keygen</code> is not found: Settings → System → Optional features →
+add <b>OpenSSH Client</b>.</p>
+
+<h3>3. Trust the droplet once</h3>
+<p>After the administrator has added the key, run this once and answer <b>yes</b> to the fingerprint question.
+If it then shows nothing and keeps running, it works; press <b>Ctrl+C</b>.</p>
+<pre><code>ssh -i "$env:USERPROFILE\.ssh\janus_tunnel" -N -R localhost:7879:127.0.0.1:7880 tunnel@159.65.130.184</code></pre>
+
+<h3>4. Switch on Remote access and copy the token</h3>
+<ol>
+  <li>Right-click the cube (or the Janus tray icon) → <span class="menu">Remote access</span> →
+      <span class="menu">Allow remote control of this PC (SSH tunnel)</span>.</li>
+  <li>Open the menu again: the first line should say <b>Tunnel: connected</b>.</li>
+  <li><span class="menu">Remote access → Copy remote token</span>. Get it to the main PC privately: a password
+      manager, or type it. Don't send it by email or chat.</li>
+</ol>
+
+<h3>5. Keep the PC awake and unlocked</h3>
+<p>Janus can't see or use a locked, sleeping or signed-out desktop. On the remote PC:</p>
+<ul>
+  <li>Settings → System → Power → <b>Sleep: Never</b> (the screen may still turn off).</li>
+  <li>Settings → Accounts → Sign-in options → <b>"If you've been away…": Never</b>, and <b>Dynamic lock</b> off.</li>
+  <li>No screen saver with "On resume, display logon screen".</li>
+  <li>Don't leave a Remote Desktop session disconnected on it: that locks the desktop.</li>
+</ul>
+<p class="warn">An unlocked PC is open to anyone standing in front of it. Only do this where that is acceptable.</p>
+
+<h2 id="main">One-time setup: the main PC</h2>
+<p>Save the remote token where the bridge reads it, readable only by you. In a WSL terminal:</p>
+<pre><code>install -d -m 700 ~/.config/janus
+( umask 077; read -rsp "Remote token: " t &amp;&amp; printf '%s\n' "$t" &gt; ~/.config/janus/remote_token )</code></pre>
+<p>Then connect your AI agent's MCP client to Janus Remote. The bridge is
+<code>remote_bridge.py</code> in the Janus folder: an MCP server over stdin/stdout that starts the
+SSH connection to the droplet when needed and sends the token. Any MCP client that can start a stdio server can use it:</p>
+<pre><code>python3 "/mnt/d/AI Projects/janus/remote_bridge.py"</code></pre>
+
+<h3>If you use Claude Code</h3>
+<p>Accept the droplet's host key once (answer <b>yes</b>; if it then shows nothing, it works; Ctrl+C), then register the server:</p>
+<pre><code>ssh -i ~/.ssh/janus_tunnel -o IdentitiesOnly=yes -N -L 127.0.0.1:7879:localhost:7879 tunnel@159.65.130.184
+claude mcp add --scope user janus-remote -- python3 "/mnt/d/AI Projects/janus/remote_bridge.py"
+claude mcp get janus-remote</code></pre>
+<p>The last command says <b>Connected</b> when the remote PC's tunnel is up. The remote tools appear as
+<code>mcp__janus-remote__…</code>, next to the local <code>mcp__janus__…</code>. Outside auto mode, Claude Code asks
+you before each remote call.</p>
+
+<h2 id="daily">Everyday use</h2>
+<table>
+  <tr><th>What</th><th>How</th></tr>
+  <tr><td>Is the tunnel up?</td><td>On the remote PC: cube → <span class="menu">Remote access</span>, first line: <b>Tunnel: connected</b>.
+      Hovering the cube also shows it. From the main PC, ask your agent to call <code>janus_status</code> on Janus Remote: it answers <code>"connection": "remote"</code>.</td></tr>
+  <tr><td>The banner</td><td>"Janus Remote is controlling this PC — press F10 to stop" appears at the top of the remote screen while
+      the agent is acting (and for a minute after). It never takes clicks and doesn't appear in the agent's screenshots.</td></tr>
+  <tr><td>Stop everything: <b>F10</b></td><td>Pressed on the remote PC, F10 stops the agent at once <b>and drops the tunnel</b>.
+      Cube → <span class="menu">Resume</span> brings it back.</td></tr>
+  <tr><td>Take back control</td><td>Someone at the remote PC: cube → <span class="menu">Take back control</span>. The agent keeps
+      looking (screenshots, reading) but can't type or click <b>until you allow it again at that PC</b>:
+      cube → <span class="menu">Remote access → Allow remote control again</span> (or switching Unattended or
+      Remote access back on). It never comes back by itself.</td></tr>
+  <tr><td>Unattended</td><td><span class="menu">Remote access → Unattended</span> (on by default). On: the agent can use the remote
+      keyboard and mouse without anyone clicking <b>Continue</b> on the remote PC, so approve on the main PC instead
+      (ask your agent to check with you first, e.g. with the local Janus <code>need_user</code>). Off: the remote PC shows the
+      usual "An AI agent wants to use your keyboard and mouse" card, and someone there must click Continue.</td></tr>
+  <tr><td>Change the token</td><td><span class="menu">Remote access → New remote token</span>, then save the new one on the main PC
+      (the old one stops working at once).</td></tr>
+</table>
+
+<h2 id="limits">What doesn't work remotely</h2>
+<ul>
+  <li><b>Trading</b>: <code>trade_propose</code>, <code>trade_close</code> and <code>mt4_setup</code> are refused
+      ("only available on the local PC").</li>
+  <li><b>Windows admin (UAC) prompts</b> appear on a protected desktop that no program can see or click. Do admin
+      steps yourself when you're at the PC, or install software per user (<code>winget</code> with user scope). Janus
+      never changes UAC; the README lists the other options and their risks.</li>
+  <li><b>A locked, sleeping or signed-out PC</b> can't be used; after a Windows Update restart someone has to sign in.</li>
+  <li>The agent's <code>need_user</code> on Janus Remote shows its card on the <b>remote</b> screen. To reach you, it must use the local Janus.</li>
+</ul>
+
+<h2 id="trouble">Troubleshooting</h2>
+<h3>Tunnel status on the remote PC (cube → Remote access)</h3>
+<table>
+  <tr><th>It says</th><th>Meaning and what to do</th></tr>
+  <tr><td>Remote access is off</td><td>Switch on <span class="menu">Allow remote control of this PC</span>.</td></tr>
+  <tr><td>Tunnel: connecting… / reconnecting…</td><td>Janus is (re)connecting; it retries after 1, 2, 4 … up to 60 seconds. Wait a minute. If it never connects, check the internet connection and the message in brackets.</td></tr>
+  <tr><td>Tunnel: connected</td><td>All good on this side.</td></tr>
+  <tr><td>Remote access: stopped by F10</td><td>Cube → <span class="menu">Resume</span>.</td></tr>
+  <tr><td>… keyboard/mouse taken back</td><td>Someone used Take back control. <span class="menu">Remote access → Allow remote control again</span> when it's OK.</td></tr>
+  <tr><td>The droplet refused the key (Permission denied)</td><td>The remote PC's public key isn't on the droplet (or it's the wrong file). Send <code>janus_tunnel.pub</code> to the administrator again.</td></tr>
+  <tr><td>The droplet's host key isn't trusted yet (or changed)</td><td>Run the "Trust the droplet once" command above and answer yes. If it says the key <i>changed</i>, ask the administrator before accepting.</td></tr>
+  <tr><td>The droplet refused the port forward</td><td>Port 7879 on the droplet is already taken (often an old connection that hasn't timed out: wait 2 minutes), or the key line lacks <code>permitlisten="localhost:7879"</code>.</td></tr>
+  <tr><td>The SSH key file was not found</td><td>Make the key (step 2) at <code>%USERPROFILE%\.ssh\janus_tunnel</code>, or set <code>remote_ssh_key</code> in the settings.</td></tr>
+  <tr><td>The droplet's name could not be resolved / didn't answer / refused the SSH connection / No network</td><td>No internet on the remote PC, or the droplet is down. Janus keeps retrying.</td></tr>
+  <tr><td>Could not start …ssh.exe</td><td>Add <b>OpenSSH Client</b>: Settings → System → Optional features.</td></tr>
+  <tr><td>Set remote_host in … / doesn't look like a host name / is not a port number</td><td><span class="menu">Remote access → Edit settings</span> and fix the value (the droplet is <code>159.65.130.184</code>, user <code>tunnel</code>), then switch Remote access off and on.</td></tr>
+  <tr><td>Port 7880 on 127.0.0.1 is in use…</td><td>Another program uses that port. Set <code>remote_listen_port</code> to a free port in the settings, restart Janus, and use that port in the "Trust the droplet once" command instead of 7880.</td></tr>
+</table>
+
+<h3>Messages your agent gets on the main PC</h3>
+<table>
+  <tr><th>Message</th><th>What to do</th></tr>
+  <tr><td>"The remote PC's Janus can't be reached…"</td><td>Janus isn't running on the remote PC, Remote access is off, the remote PC is asleep or offline, or the droplet is down. Check the tunnel status on the remote PC, then reconnect the MCP server (Claude Code: <code>/mcp</code>).</td></tr>
+  <tr><td>"…refused the token (HTTP 401)"</td><td>The token on the main PC is missing or old. Copy it again on the remote PC (<span class="menu">Remote access → Copy remote token</span>) into <code>~/.config/janus/remote_token</code>.</td></tr>
+  <tr><td>"…remote access is switched off on the remote PC (HTTP 403)"</td><td>Switch it on at the remote PC.</td></tr>
+  <tr><td><code>STOPPED_BY_USER</code></td><td>Someone pressed F10 on the remote PC. Resume there when appropriate.</td></tr>
+  <tr><td><code>TAKEOVER_DECLINED</code> "…took back control…"</td><td>Someone at the remote PC took back control: <span class="menu">Allow remote control again</span> there.</td></tr>
+  <tr><td><code>TAKEOVER_DECLINED</code> (card not answered)</td><td>Unattended is off and nobody clicked Continue on the remote PC. Turn Unattended on, or have someone click Continue.</td></tr>
+  <tr><td><code>LOCAL_ONLY</code></td><td>A trading tool: only on the local PC.</td></tr>
+  <tr><td><code>BUSY</code></td><td>An agent on the remote PC itself is using Janus. Wait or stop it there.</td></tr>
+</table>
+
+<h2 id="off">Switching it off</h2>
+<ul>
+  <li><b>For now</b>: on the remote PC, cube → <span class="menu">Remote access</span> → untick
+      <span class="menu">Allow remote control of this PC</span>. The tunnel closes and every remote request is refused.
+      It stays off after a restart until you tick it again.</li>
+  <li><b>In an emergency</b>: press <b>F10</b> on the remote PC.</li>
+  <li><b>For good</b>: switch it off as above, make a <span class="menu">New remote token</span> (so the old one is useless),
+      ask the droplet administrator to remove the remote PC's key line, and on the main PC remove the server
+      (Claude Code: <code>claude mcp remove --scope user janus-remote</code>) and delete <code>~/.config/janus/remote_token</code>.</li>
+</ul>
+
+</body>
+</html>

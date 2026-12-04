@@ -91,6 +91,11 @@ and the real card widget is checked on Qt's offscreen platform). From WSL:
 
 ## Remote PC: Janus Remote (control another Windows PC over an SSH tunnel)
 
+**Step-by-step guide for people:** [`docs/janus-remote.html`](docs/janus-remote.html), also opened
+from cube/tray right-click → Remote access ▸ **How to use Janus Remote…** (Janus's Chrome profile,
+or the default browser when that profile isn't on the PC). Packaged builds include it
+(`janus.spec` datas). This section is the technical reference; keep the two in step.
+
 An AI agent on your **main PC** (set up below for Claude Code; any MCP client that can send a
 bearer token works) can use the full Janus toolset on a **second Windows PC** (yours,
 somewhere else; e.g. to study a VB6 app) without Tailscale or any open port. Both PCs reach out to

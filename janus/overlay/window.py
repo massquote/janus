@@ -63,6 +63,27 @@ def _dot(state: str) -> QIcon:
     return QIcon(pm)
 
 
+def open_remote_guide() -> str:
+    """Open docs/janus-remote.html: in Janus's Chrome profile like every page Janus opens, or, when
+    that profile doesn't exist on this PC (often the case on a remote PC), in the default browser.
+    Returns how it was opened ("chrome", "default" or "missing")."""
+    from ..config import remote_guide_path
+
+    path = remote_guide_path()
+    if not path.is_file():
+        log.error("Janus Remote guide not found at %s", path)
+        return "missing"
+    try:
+        from ..engine import chrome
+
+        chrome.open_page(str(path))
+        return "chrome"
+    except Exception:
+        log.info("opening the Janus Remote guide in the default browser instead", exc_info=True)
+        os.startfile(str(path))  # noqa: S606  (a local HTML file we ship)
+        return "default"
+
+
 def exclude_from_capture(widget) -> None:
     """Keep Janus's own windows out of screenshots (Windows 10 2004+)."""
     import ctypes
@@ -477,6 +498,9 @@ class CubeWindow(QWidget):
             line = QAction(ra.status_line()[:140].replace("&", "&&"), sub)
             line.setEnabled(False)
             sub.addAction(line)
+            guide = QAction("How to use Janus Remote…", sub)
+            guide.triggered.connect(open_remote_guide)
+            sub.addAction(guide)
             if ra.listen_error:
                 err = QAction(ra.listen_error[:140].replace("&", "&&"), sub)
                 err.setEnabled(False)

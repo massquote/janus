@@ -148,6 +148,20 @@ def chrome_profile() -> str:
     return settings()["chrome_profile"].strip()
 
 
+def remote_guide_path(frozen: bool | None = None, bundle: str | None = None) -> Path:
+    """docs/janus-remote.html ("How to use Janus Remote"): in the repo when running from source,
+    in PyInstaller's bundle folder (sys._MEIPASS, where janus.spec puts docs/) when frozen."""
+    import sys
+
+    if frozen is None:
+        frozen = bool(getattr(sys, "frozen", False))
+    if frozen:
+        base = Path(bundle or getattr(sys, "_MEIPASS", "") or Path(sys.executable).parent)
+    else:
+        base = Path(__file__).resolve().parent.parent
+    return base / "docs" / "janus-remote.html"
+
+
 def save_settings(**values) -> None:
     """Write some settings into config.json, keeping everything else in it (menu toggles)."""
     import json

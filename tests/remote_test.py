@@ -675,3 +675,59 @@ def test_end_to_end_remote_marking_through_the_mcp_server(hub, monkeypatch):
     finally:
         srv.should_exit = True
         th.join(10)
+
+
+# ================================================================ "How to use Janus Remote" guide
+def test_guide_path_from_source():
+    p = config.remote_guide_path(frozen=False)
+    assert p.is_file() and p.name == "janus-remote.html" and p.parent.name == "docs"
+    html = p.read_text(encoding="utf-8")
+    assert "Janus Remote is controlling this PC" in html  # same words as the banner
+    assert "<script" not in html and "http://" not in html and "https://" not in html  # offline
+
+
+def test_guide_path_when_frozen(tmp_path, monkeypatch):
+    import sys
+
+    assert config.remote_guide_path(frozen=True, bundle=str(tmp_path)) == \
+        tmp_path / "docs" / "janus-remote.html"
+    monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "bundle"), raising=False)
+    assert config.remote_guide_path(frozen=True) == tmp_path / "bundle" / "docs" / "janus-remote.html"
+
+
+def test_build_ships_the_guide():
+    from pathlib import Path
+
+    spec = (Path(__file__).resolve().parents[1] / "janus.spec").read_text(encoding="utf-8")
+    assert '("docs/janus-remote.html", "docs")' in spec  # lands where remote_guide_path looks
+
+
+def test_remote_menu_has_the_guide_item(hub, monkeypatch):
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    from janus.engine import chrome
+    from janus.overlay import window
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841 - Qt needs it alive
+    cube = type("Cube", (), {"hub": hub})()
+    sub = window.CubeWindow._remote_menu(cube, None)
+    items = [a for a in sub.actions() if not a.isSeparator()]
+    guide = [a for a in items if a.text() == "How to use Janus Remote…"]
+    assert len(guide) == 1 and guide[0].isEnabled()
+    assert items.index(guide[0]) == 1  # right under the status line
+
+    opened = []
+    monkeypatch.setattr(chrome, "open_page", lambda target, **kw: opened.append(("chrome", target)))
+    guide[0].trigger()
+    assert opened == [("chrome", str(config.remote_guide_path()))]
+
+    def no_profile(target, **kw):
+        raise chrome.ProfileNotFound("no such profile")
+
+    monkeypatch.setattr(chrome, "open_page", no_profile)
+    monkeypatch.setattr(os, "startfile", lambda p: opened.append(("default", p)), raising=False)
+    assert window.open_remote_guide() == "default"
+    assert opened[-1] == ("default", str(config.remote_guide_path()))

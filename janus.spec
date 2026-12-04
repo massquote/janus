@@ -15,7 +15,8 @@ OTHER_UNUSED = ["tkinter", "numpy", "matplotlib", "IPython", "pytest"]
 app = Analysis(
     ["launcher.py"],
     pathex=["."],
-    datas=[("janus/overlay/cube.frag", "janus/overlay"), ("assets/janus.ico", "assets")]
+    datas=[("janus/overlay/cube.frag", "janus/overlay"), ("assets/janus.ico", "assets"),
+           ("docs/janus-remote.html", "docs")]
           + copy_metadata("mcp"),
     hiddenimports=collect_submodules("janus") + collect_submodules("pywinauto")
                   + collect_submodules("comtypes") + collect_submodules("uvicorn")
